@@ -24,7 +24,7 @@ func TestToolsSandbox(t *testing.T) {
 
 func TestScanRepo(t *testing.T) {
 	root := t.TempDir()
-	os.WriteFile(filepath.Join(root, "a.go"), []byte("package a\n// TODO: thing\n"), 0o644)
+	os.WriteFile(filepath.Join(root, "a.go"), []byte("package a\n// "+kindTodo+": thing\n"), 0o644)
 	r, err := scanRepo(root)
 	if err != nil || r.Files != 1 || len(r.Findings) != 1 {
 		t.Fatalf("%+v %v", r, err)

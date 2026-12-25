@@ -48,6 +48,8 @@ func usage() {
 	fmt.Println("  salamey scan [path] [--json]         deterministic repo audit")
 	fmt.Println("  salamey plan [path]                  beam + Monte-Carlo fix plan")
 	fmt.Println("  salamey ask \"prompt\" [path]          one-shot streaming AI answer")
+	fmt.Println("  salamey agent [--offline] [--allow-write] \"goal\" [path]")
+	fmt.Println("                                       tool-calling agent with live log")
 	fmt.Println("  salamey memory add \"text\" [--kind k] persistent memory")
 	fmt.Println("  salamey memory list                  list memories")
 	fmt.Println("  salamey memory recall \"query\" [k]    associative recall (64-dim hashed embeddings)")
@@ -137,6 +139,9 @@ func main() {
 		switch args[0] {
 		case "vm":
 			runVMCLI(args[1:])
+			return
+		case "agent":
+			runAgentCLI(args[1:])
 			return
 		case "about":
 			printAbout()

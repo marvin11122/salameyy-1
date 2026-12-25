@@ -177,6 +177,12 @@ type VM struct {
 	Root   string
 	Output strings.Builder
 	Steps  int
+	// StepLimit overrides the global maxSteps ceiling for this VM when > 0
+	// (values above maxSteps are still capped at maxSteps).
+	StepLimit int
+	// Trace, when non-nil, is invoked after every executed instruction with a
+	// snapshot of the post-instruction machine state. See vm_trace.go.
+	Trace func(TraceStep)
 }
 
 func NewVM(root string) *VM {
@@ -206,162 +212,189 @@ func (v *VM) setFlags(a, b, res int64) {
 }
 
 func (v *VM) Run(p *Program) (int64, error) {
+	lim := v.limit()
 	for v.PC >= 0 && v.PC < len(p.Code) {
-		if v.Steps++; v.Steps > maxSteps {
-			return 0, fmt.Errorf("step limit exceeded (%d) — infinite loop?", maxSteps)
+		if v.Steps >= lim {
+			return 0, fmt.Errorf("step limit exceeded (%d) — infinite loop?", lim)
 		}
+		v.Steps++
+		pc := v.PC
 		ins := p.Code[v.PC]
 		next := v.PC + 1
-		switch ins.Op {
-		case OpPush:
-			if err := v.push(ins.Arg); err != nil {
-				return 0, err
-			}
-		case OpPop:
-			_, err := v.pop()
-			if err != nil {
-				return 0, err
-			}
-		case OpDup:
-			x := v.Stack[v.SP-1]
-			if err := v.push(x); err != nil {
-				return 0, err
-			}
-		case OpSwap:
-			v.Stack[v.SP-1], v.Stack[v.SP-2] = v.Stack[v.SP-2], v.Stack[v.SP-1]
-		case OpAdd, OpSub, OpMul, OpDiv, OpMod, OpAnd, OpOr, OpXor, OpShl, OpShr:
-			b, err := v.pop()
-			if err != nil {
-				return 0, err
-			}
-			a, err := v.pop()
-			if err != nil {
-				return 0, err
-			}
-			var r int64
-			switch ins.Op {
-			case OpAdd:
-				r = a + b
-			case OpSub:
-				r = a - b
-			case OpMul:
-				r = a * b
-			case OpDiv:
-				if b == 0 {
-					return 0, fmt.Errorf("division by zero at pc=%d", v.PC)
-				}
-				r = a / b
-			case OpMod:
-				if b == 0 {
-					return 0, fmt.Errorf("modulo by zero at pc=%d", v.PC)
-				}
-				r = a % b
-			case OpAnd:
-				r = a & b
-			case OpOr:
-				r = a | b
-			case OpXor:
-				r = a ^ b
-			case OpShl:
-				r = a << (b & 63)
-			case OpShr:
-				r = a >> (b & 63)
-			}
-			v.setFlags(a, b, r)
-			if err := v.push(r); err != nil {
-				return 0, err
-			}
-		case OpNeg:
-			a, _ := v.pop()
-			v.push(-a)
-		case OpNot:
-			a, _ := v.pop()
-			v.push(^a)
-		case OpLoad:
-			addr := int(ins.Arg)
-			if addr < 0 || addr+8 > len(v.Mem) {
-				return 0, fmt.Errorf("LOAD out of bounds %d", addr)
-			}
-			var x int64
-			for i := 0; i < 8; i++ {
-				x |= int64(v.Mem[addr+i]) << (8 * i)
-			}
-			v.push(x)
-		case OpStore:
-			x, _ := v.pop()
-			addr := int(ins.Arg)
-			if addr < 0 || addr+8 > len(v.Mem) {
-				return 0, fmt.Errorf("STORE out of bounds %d", addr)
-			}
-			for i := 0; i < 8; i++ {
-				v.Mem[addr+i] = byte(x >> (8 * i))
-			}
-		case OpLdByte:
-			addr := int(ins.Arg)
-			if addr < 0 || addr >= len(v.Mem) {
-				return 0, fmt.Errorf("LDBYTE out of bounds %d", addr)
-			}
-			v.push(int64(v.Mem[addr]))
-		case OpStByte:
-			x, _ := v.pop()
-			addr := int(ins.Arg)
-			if addr < 0 || addr >= len(v.Mem) {
-				return 0, fmt.Errorf("STBYTE out of bounds %d", addr)
-			}
-			v.Mem[addr] = byte(x)
-		case OpJmp:
-			next = int(ins.Arg)
-		case OpJz:
-			if v.ZF {
-				next = int(ins.Arg)
-			}
-		case OpJnz:
-			if !v.ZF {
-				next = int(ins.Arg)
-			}
-		case OpJl:
-			if v.SF {
-				next = int(ins.Arg)
-			}
-		case OpJge:
-			if !v.SF {
-				next = int(ins.Arg)
-			}
-		case OpCall:
-			v.Call = append(v.Call, next)
-			next = int(ins.Arg)
-		case OpRet:
-			if len(v.Call) == 0 {
-				return 0, fmt.Errorf("RET with empty call stack")
-			}
-			next = v.Call[len(v.Call)-1]
-			v.Call = v.Call[:len(v.Call)-1]
-		case OpGetR:
-			if ins.Arg < 0 || ins.Arg > 7 {
-				return 0, fmt.Errorf("bad register %d", ins.Arg)
-			}
-			v.push(v.Regs[ins.Arg])
-		case OpSetR:
-			if ins.Arg < 0 || ins.Arg > 7 {
-				return 0, fmt.Errorf("bad register %d", ins.Arg)
-			}
-			x, _ := v.pop()
-			v.Regs[ins.Arg] = x
-		case OpPrint:
-			x, _ := v.pop()
-			fmt.Fprintf(&v.Output, "%d\n", x)
-		case OpReadFile, OpScan, OpShell:
-			// Syscalls delegate to host hooks (injected via globals for CLI/MCP reuse).
-			if err := v.syscall(ins.Op); err != nil {
-				return 0, err
-			}
-		case OpHalt:
-			x, _ := v.pop()
-			return x, nil
+		halted, code, err := v.step(ins, &next)
+		v.emitTrace(pc, ins)
+		if err != nil {
+			return 0, err
+		}
+		if halted {
+			return code, nil
 		}
 		v.PC = next
 	}
 	return 0, fmt.Errorf("program ran off the end without HALT")
+}
+
+// limit returns the effective step limit: StepLimit when set (and below the
+// hard maxSteps ceiling), otherwise maxSteps.
+func (v *VM) limit() int {
+	if v.StepLimit > 0 && v.StepLimit < maxSteps {
+		return v.StepLimit
+	}
+	return maxSteps
+}
+
+// step executes a single instruction. It writes the successor PC through next,
+// and reports whether the instruction halted the VM along with the HALT code.
+// It does not advance v.PC or record trace output; Run does both.
+func (v *VM) step(ins Instr, next *int) (halted bool, code int64, err error) {
+	switch ins.Op {
+	case OpPush:
+		if err := v.push(ins.Arg); err != nil {
+			return false, 0, err
+		}
+	case OpPop:
+		_, err := v.pop()
+		if err != nil {
+			return false, 0, err
+		}
+	case OpDup:
+		x := v.Stack[v.SP-1]
+		if err := v.push(x); err != nil {
+			return false, 0, err
+		}
+	case OpSwap:
+		v.Stack[v.SP-1], v.Stack[v.SP-2] = v.Stack[v.SP-2], v.Stack[v.SP-1]
+	case OpAdd, OpSub, OpMul, OpDiv, OpMod, OpAnd, OpOr, OpXor, OpShl, OpShr:
+		b, err := v.pop()
+		if err != nil {
+			return false, 0, err
+		}
+		a, err := v.pop()
+		if err != nil {
+			return false, 0, err
+		}
+		var r int64
+		switch ins.Op {
+		case OpAdd:
+			r = a + b
+		case OpSub:
+			r = a - b
+		case OpMul:
+			r = a * b
+		case OpDiv:
+			if b == 0 {
+				return false, 0, fmt.Errorf("division by zero at pc=%d", v.PC)
+			}
+			r = a / b
+		case OpMod:
+			if b == 0 {
+				return false, 0, fmt.Errorf("modulo by zero at pc=%d", v.PC)
+			}
+			r = a % b
+		case OpAnd:
+			r = a & b
+		case OpOr:
+			r = a | b
+		case OpXor:
+			r = a ^ b
+		case OpShl:
+			r = a << (b & 63)
+		case OpShr:
+			r = a >> (b & 63)
+		}
+		v.setFlags(a, b, r)
+		if err := v.push(r); err != nil {
+			return false, 0, err
+		}
+	case OpNeg:
+		a, _ := v.pop()
+		v.push(-a)
+	case OpNot:
+		a, _ := v.pop()
+		v.push(^a)
+	case OpLoad:
+		addr := int(ins.Arg)
+		if addr < 0 || addr+8 > len(v.Mem) {
+			return false, 0, fmt.Errorf("LOAD out of bounds %d", addr)
+		}
+		var x int64
+		for i := 0; i < 8; i++ {
+			x |= int64(v.Mem[addr+i]) << (8 * i)
+		}
+		v.push(x)
+	case OpStore:
+		x, _ := v.pop()
+		addr := int(ins.Arg)
+		if addr < 0 || addr+8 > len(v.Mem) {
+			return false, 0, fmt.Errorf("STORE out of bounds %d", addr)
+		}
+		for i := 0; i < 8; i++ {
+			v.Mem[addr+i] = byte(x >> (8 * i))
+		}
+	case OpLdByte:
+		addr := int(ins.Arg)
+		if addr < 0 || addr >= len(v.Mem) {
+			return false, 0, fmt.Errorf("LDBYTE out of bounds %d", addr)
+		}
+		v.push(int64(v.Mem[addr]))
+	case OpStByte:
+		x, _ := v.pop()
+		addr := int(ins.Arg)
+		if addr < 0 || addr >= len(v.Mem) {
+			return false, 0, fmt.Errorf("STBYTE out of bounds %d", addr)
+		}
+		v.Mem[addr] = byte(x)
+	case OpJmp:
+		*next = int(ins.Arg)
+	case OpJz:
+		if v.ZF {
+			*next = int(ins.Arg)
+		}
+	case OpJnz:
+		if !v.ZF {
+			*next = int(ins.Arg)
+		}
+	case OpJl:
+		if v.SF {
+			*next = int(ins.Arg)
+		}
+	case OpJge:
+		if !v.SF {
+			*next = int(ins.Arg)
+		}
+	case OpCall:
+		v.Call = append(v.Call, *next)
+		*next = int(ins.Arg)
+	case OpRet:
+		if len(v.Call) == 0 {
+			return false, 0, fmt.Errorf("RET with empty call stack")
+		}
+		*next = v.Call[len(v.Call)-1]
+		v.Call = v.Call[:len(v.Call)-1]
+	case OpGetR:
+		if ins.Arg < 0 || ins.Arg > 7 {
+			return false, 0, fmt.Errorf("bad register %d", ins.Arg)
+		}
+		v.push(v.Regs[ins.Arg])
+	case OpSetR:
+		if ins.Arg < 0 || ins.Arg > 7 {
+			return false, 0, fmt.Errorf("bad register %d", ins.Arg)
+		}
+		x, _ := v.pop()
+		v.Regs[ins.Arg] = x
+	case OpPrint:
+		x, _ := v.pop()
+		fmt.Fprintf(&v.Output, "%d\n", x)
+	case OpReadFile, OpScan, OpShell:
+		// Syscalls delegate to host hooks (injected via globals for CLI/MCP reuse).
+		if err := v.syscall(ins.Op); err != nil {
+			return false, 0, err
+		}
+	case OpHalt:
+		x, _ := v.pop()
+		return true, x, nil
+	}
+	return false, 0, nil
 }
 
 var vmHostRoot = "."

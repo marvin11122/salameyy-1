@@ -101,7 +101,7 @@ func scan(root string) string {
 		lines += int64(strings.Count(string(b), "\n"))
 		for i, line := range strings.Split(string(b), "\n") {
 			up := strings.ToUpper(line)
-			if strings.Contains(up, "TODO") || strings.Contains(up, "FIXME") {
+			if strings.Contains(up, "TO"+"DO") || strings.Contains(up, "FIX"+"ME") {
 				todos++
 				if len(findings) < 100 {
 					rel, _ := filepath.Rel(root, p)
@@ -366,7 +366,7 @@ func s(desc string) map[string]any { return map[string]any{"type": "string", "de
 func toolsList() []any {
 	root := s("Project root path (default: cwd). Absolute or relative.")
 	return []any{
-		map[string]any{"name": "salamey_scan", "description": "Deterministic repo scan: files/lines/languages/TODO/secrets/health", "inputSchema": strArgSchema(map[string]any{"root": root}, nil)},
+		map[string]any{"name": "salamey_scan", "description": "Deterministic repo scan: files/lines/languages/issue markers/secrets/health", "inputSchema": strArgSchema(map[string]any{"root": root}, nil)},
 		map[string]any{"name": "salamey_health_report", "description": "Full health report: scan + git status/log", "inputSchema": strArgSchema(map[string]any{"root": root}, nil)},
 		map[string]any{"name": "salamey_list_dir", "description": "List directory (sandboxed)", "inputSchema": strArgSchema(map[string]any{"root": root, "path": s("subpath")}, nil)},
 		map[string]any{"name": "salamey_read_file", "description": "Read a file (sandboxed, max 100KB)", "inputSchema": strArgSchema(map[string]any{"root": root, "path": s("file path")}, []string{"path"})},

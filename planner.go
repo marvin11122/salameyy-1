@@ -30,9 +30,9 @@ func actionsFrom(r *Report) []FixAction {
 	meta := map[string]FixAction{
 		"possible-secret": {"possible-secret", 100, 3, 2, 0},
 		"oversized-file":  {"oversized-file", 60, 2, 1, 0},
-		"FIXME":           {"FIXME", 40, 6, 3, 0},
-		"TODO":            {"TODO", 20, 5, 1, 0},
-		"HACK":            {"HACK", 35, 7, 4, 0},
+		kindFixme:         {kindFixme, 40, 6, 3, 0},
+		kindTodo:          {kindTodo, 20, 5, 1, 0},
+		kindHack:          {kindHack, 35, 7, 4, 0},
 	}
 	var acts []FixAction
 	for k, c := range counts {

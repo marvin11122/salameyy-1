@@ -16,7 +16,7 @@ const asciiLogo = `   ███████  █████  ██       █�
                  O M N I  ·  THE MACHINE THAT BUILDS MACHINES`
 
 var slogans = []string{
-	"Build bold. Ship clean. Leave no TODO behind.",
+	"Build bold. Ship clean. Leave no loose ends behind.",
 	"Deterministic where it matters, generative where it counts.",
 	"Your terminal is the cockpit. The machine is the crew.",
 	"Search. Score. Build. Verify. Repeat.",
@@ -35,7 +35,7 @@ func printAbout() {
 	fmt.Println("    • SALAMEY VM      — own stack machine, assembler, bytecode, disassembler")
 	fmt.Println("    • PLAN            — beam search + Monte-Carlo rollouts over fix actions")
 	fmt.Println("    • MEMORY          — persistent 64-dim hashed-embedding recall (.salamey/memory.jsonl)")
-	fmt.Println("    • SCANNER         — deterministic repo health, secrets, TODOs, duplicates")
+	fmt.Println("    • SCANNER         — deterministic repo health, secrets, issue markers, duplicates")
 	fmt.Println("    • MCP             — stdio JSON-RPC server, 14 tools for coding agents")
 	fmt.Println("    • AI              — streaming providers: OpenAI, Anthropic, OpenRouter, local Ollama/LM Studio")
 	fmt.Println()

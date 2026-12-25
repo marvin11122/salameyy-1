@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -65,15 +66,32 @@ func RunTool(ctx context.Context, root, name string, args map[string]string) str
 		scanRoot, _ := safePath(root, args["path"])
 		var hits []string
 		filepath.WalkDir(scanRoot, func(p string, d os.DirEntry, err error) error {
-			if err != nil || d.IsDir() || len(hits) > 200 {
+			if err != nil {
 				return nil
 			}
-			if skipDirs[d.Name()] {
-				return filepath.SkipDir
+			if d.IsDir() {
+				if skipDirs[d.Name()] {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if len(hits) > 200 {
+				return nil
+			}
+			info, serr := os.Stat(p)
+			if serr != nil || info.Size() > 2<<20 {
+				return nil // skip huge files (usually binaries) in grep
 			}
 			b, err := os.ReadFile(p)
 			if err != nil {
 				return nil
+			}
+			probe := b
+			if len(probe) > 4096 {
+				probe = probe[:4096]
+			}
+			if bytes.IndexByte(probe, 0) >= 0 {
+				return nil // binary file
 			}
 			for i, line := range strings.Split(string(b), "\n") {
 				if pat.MatchString(line) {
