@@ -10,6 +10,10 @@
 <p align="center">A terminal-native AI coding forge.<br />Your tools, your code, and your workflows, wired into your LLM of choice.</p>
 <p align="center">终端里的编程新搭档，<br />无缝接入你的工具、代码与工作流，全面兼容主流 LLM 模型。</p>
 
+<p align="center">
+  <img src="assets/salamey-forge-hero.svg" alt="SALAMEY Forge product artwork" width="100%" />
+</p>
+
 <p align="center"><code>salamey</code> turns a terminal into a focused, model-flexible coding cockpit.</p>
 
 > [!IMPORTANT]
