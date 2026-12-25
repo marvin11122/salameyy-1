@@ -8,8 +8,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/salamey/salamey/internal/config"
 	"github.com/pressly/goose/v3"
+	"github.com/salamey/salamey/internal/config"
 )
 
 var pragmas = map[string]string{

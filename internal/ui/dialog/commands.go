@@ -397,6 +397,10 @@ func (c *Commands) defaultCommands() []*CommandItem {
 		newSystemCommandItem(c.com.Styles, "new_session", "New Session", "ctrl+n", ActionNewSession{}),
 		newSystemCommandItem(c.com.Styles, "switch_session", "Sessions", "ctrl+s", ActionOpenDialog{SessionsID}),
 		newSystemCommandItem(c.com.Styles, "switch_model", "Switch Model", "ctrl+l", ActionOpenDialog{ModelsID}),
+		newSystemCommandItem(c.com.Styles, "gguf_loader", "GGUF Loader", "f5", ActionOpenDialog{DialogID: GGUFLoaderID}),
+		newSystemCommandItem(c.com.Styles, "settings", "Settings", "f2", ActionOpenDialog{SettingsID}),
+		newSystemCommandItem(c.com.Styles, "sampling", "Sampling Studio", "f3", ActionOpenDialog{SamplingID}),
+		newSystemCommandItem(c.com.Styles, "prompt_forge", "Prompt Forge", "f4", ActionOpenDialog{PromptForgeID}),
 	}
 
 	// Only show compact command if there's an active session

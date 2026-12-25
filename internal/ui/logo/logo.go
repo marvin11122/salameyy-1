@@ -8,10 +8,10 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/MakeNowJust/heredoc"
-	"github.com/salamey/salamey/internal/brand"
-	"github.com/salamey/salamey/internal/ui/styles"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/slice"
+	"github.com/salamey/salamey/internal/brand"
+	"github.com/salamey/salamey/internal/ui/styles"
 )
 
 // letterform represents a letterform. It can be stretched horizontally by
@@ -32,7 +32,7 @@ type Opts struct {
 
 // Render renders the SALAMEY logo. Set compact to true for the sidebar.
 func Render(s *styles.Styles, version string, compact bool, o Opts) string {
-	const metaLabel = " " + brand.HeaderMark
+	metaLabel := " " + brand.HeaderMark + " " + brand.ProductLine
 
 	fg := func(c color.Color, s string) string {
 		return lipgloss.NewStyle().Foreground(c).Render(s)

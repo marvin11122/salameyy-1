@@ -6,10 +6,10 @@ import (
 	"iter"
 	"log/slog"
 
-	"github.com/salamey/salamey/internal/config"
-	"github.com/salamey/salamey/internal/csync"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/salamey/salamey/internal/config"
+	"github.com/salamey/salamey/internal/csync"
 )
 
 type Resource = mcp.Resource

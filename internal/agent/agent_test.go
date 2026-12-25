@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"charm.land/fantasy"
 	"charm.land/x/vcr"
 	"github.com/salamey/salamey/internal/agent/tools"
+	"github.com/salamey/salamey/internal/config"
 	"github.com/salamey/salamey/internal/message"
 	"github.com/salamey/salamey/internal/session"
 	"github.com/stretchr/testify/assert"
@@ -43,6 +45,79 @@ func setupAgent(t *testing.T, pair modelPair) (SessionAgent, fakeEnv) {
 	agent, err := coderAgent(r, env, large, small)
 	require.NoError(t, err)
 	return agent, env
+}
+
+func TestShouldRequireToolChoice(t *testing.T) {
+	t.Parallel()
+
+	model := Model{
+		ModelCfg: config.SelectedModel{
+			Provider: "llamacpp",
+		},
+	}
+	tool := fantasy.NewAgentTool(
+		"view",
+		"Read files",
+		func(_ context.Context, _ struct{}, _ fantasy.ToolCall) (fantasy.ToolResponse, error) {
+			return fantasy.NewTextResponse("ok"), nil
+		},
+	)
+
+	require.True(t, shouldRequireToolChoice(model, "fix the bug in main.go", 0, []fantasy.AgentTool{tool}))
+	require.True(t, shouldRequireToolChoice(model, "edit main.go and add tests", 1, []fantasy.AgentTool{tool}))
+	require.True(t, shouldRequireToolChoice(model, "update config.toml", 2, []fantasy.AgentTool{tool}))
+	require.False(t, shouldRequireToolChoice(model, "hello there", 2, []fantasy.AgentTool{tool}))
+	require.False(t, shouldRequireToolChoice(model, "edit main.go", 3, []fantasy.AgentTool{tool}))
+	require.False(t, shouldRequireToolChoice(Model{}, "edit main.go", 0, []fantasy.AgentTool{tool}))
+	require.False(t, shouldRequireToolChoice(model, "edit main.go", 0, nil))
+}
+
+func TestLooksLikeCodeTask(t *testing.T) {
+	t.Parallel()
+
+	require.True(t, looksLikeCodeTask("fix the bug in main.go"))
+	require.True(t, looksLikeCodeTask("implement the TUI layout"))
+	require.True(t, looksLikeCodeTask("edit config.json"))
+	require.False(t, looksLikeCodeTask("write me a poem about lemons"))
+}
+
+func TestApplySystemPromptPrefix(t *testing.T) {
+	t.Parallel()
+
+	t.Run("prepends system when missing", func(t *testing.T) {
+		t.Parallel()
+
+		msgs := []fantasy.Message{
+			fantasy.NewUserMessage("hello"),
+		}
+
+		msgs = applySystemPromptPrefix(msgs, "local rules")
+		require.Len(t, msgs, 2)
+		require.Equal(t, fantasy.MessageRoleSystem, msgs[0].Role)
+
+		part, ok := fantasy.AsMessagePart[fantasy.TextPart](msgs[0].Content[0])
+		require.True(t, ok)
+		require.Equal(t, "local rules", part.Text)
+		require.Equal(t, fantasy.MessageRoleUser, msgs[1].Role)
+	})
+
+	t.Run("merges into existing leading system message", func(t *testing.T) {
+		t.Parallel()
+
+		msgs := []fantasy.Message{
+			fantasy.NewSystemMessage("base prompt"),
+			fantasy.NewUserMessage("hello"),
+		}
+
+		msgs = applySystemPromptPrefix(msgs, "local rules")
+		require.Len(t, msgs, 2)
+		require.Equal(t, fantasy.MessageRoleSystem, msgs[0].Role)
+
+		part, ok := fantasy.AsMessagePart[fantasy.TextPart](msgs[0].Content[0])
+		require.True(t, ok)
+		require.Equal(t, "local rules\n\nbase prompt", part.Text)
+		require.Equal(t, fantasy.MessageRoleUser, msgs[1].Role)
+	})
 }
 
 func TestCoderAgent(t *testing.T) {

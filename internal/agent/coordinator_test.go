@@ -12,6 +12,37 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestSystemPromptPrefixForProvider(t *testing.T) {
+	t.Parallel()
+
+	plain := systemPromptPrefixForProvider(config.ProviderConfig{ID: "openai", SystemPromptPrefix: "custom"})
+	require.Equal(t, "custom", plain)
+
+	llama := systemPromptPrefixForProvider(config.ProviderConfig{ID: "llamacpp"})
+	require.Contains(t, llama, "<local-llama-rules>")
+
+	llamaWithCustom := systemPromptPrefixForProvider(config.ProviderConfig{ID: "llamacpp", SystemPromptPrefix: "custom"})
+	require.Contains(t, llamaWithCustom, "<local-llama-rules>")
+	require.Contains(t, llamaWithCustom, "custom")
+}
+
+func TestLocalLlamaExtraBody(t *testing.T) {
+	t.Parallel()
+
+	body := localLlamaExtraBody(config.SelectedModel{}, nil)
+	require.Equal(t, true, body["stream"])
+	require.Equal(t, false, body["parallel_tool_calls"])
+
+	enabled := true
+	body = localLlamaExtraBody(config.SelectedModel{
+		Sampling: &config.SamplingOptions{
+			ParallelToolCalls: &enabled,
+		},
+	}, map[string]any{"existing": "value"})
+	require.Equal(t, "value", body["existing"])
+	require.Equal(t, true, body["parallel_tool_calls"])
+}
+
 // mockSessionAgent is a minimal mock for the SessionAgent interface.
 type mockSessionAgent struct {
 	model     Model

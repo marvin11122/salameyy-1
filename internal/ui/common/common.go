@@ -7,11 +7,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/atotto/clipboard"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/salamey/salamey/internal/app"
 	"github.com/salamey/salamey/internal/config"
 	"github.com/salamey/salamey/internal/ui/styles"
 	"github.com/salamey/salamey/internal/ui/util"
-	uv "github.com/charmbracelet/ultraviolet"
 )
 
 // MaxAttachmentSize defines the maximum allowed size for file attachments (5 MB).

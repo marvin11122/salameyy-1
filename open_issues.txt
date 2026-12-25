@@ -1,3 +1,75 @@
-1. Compatibility is intentionally preserved with Crush internals and existing `.crush` storage. The visible fork branding is SALAMEY, but the deep persistence/config rename is not finished yet.
-2. `.salamey/commands` is wired in, but the full SALAMEY docs viewer from the prototype is not integrated into the Crush TUI yet.
-3. Custom commands now support YAML frontmatter metadata, but they still resolve to single prompt payloads rather than multi-step headless pipelines.
+# SALAMEY Release Readiness Ledger
+
+This file records shipped product work and intentionally scoped roadmap ideas.
+It is not a list of unresolved release blockers.
+
+## Compatibility and Identity
+
+- DONE: SALAMEY is the visible CLI, TUI, prompt, MCP, documentation, and
+  developer-surface identity.
+- DONE: Legacy `crush` identifiers, paths, environment variables, schemas,
+  configuration files, and storage directories remain accepted.
+- DONE: SALAMEY data-directory aliases and migration messaging preserve
+  existing projects without silently discarding data.
+
+## Product Surface
+
+- DONE: The responsive SALAMEY Forge cockpit includes the landing shell,
+  workspace and intelligence panels, live signals, sidebar, status rail,
+  metrics, onboarding copy, editor placeholders, and branded assistant state.
+- DONE: The command palette, settings, prompt forge, sampling studio, GGUF
+  loader, provider surfaces, and migration dialogs are connected to the main
+  TUI routing.
+- DONE: Animation, sparkle, typewriter, pulse, wave, and physics-face
+  components are available to the visual system, with tool completion sparkle
+  routing and compact chat metrics enabled.
+
+## Models and Inference
+
+- DONE: GGUF metadata parsing, tensor and architecture inspection, registry
+  persistence, search, GPU detection, model comparison, and local llama.cpp
+  loading are shipped.
+- DONE: Hugging Face GGUF downloads use safe paths and register downloaded
+  models.
+- DONE: `salamey llama load`, `status`, and `switch`, plus GGUF loading and
+  local completion benchmarking, are available.
+- DONE: Named sampling presets, per-model orchestration controls, arbitrary
+  numeric and freeform sampling edits, validation, and persistence are
+  available in the Sampling Studio.
+
+## Commands and Documentation
+
+- DONE: Custom commands support SALAMEY and legacy command locations, YAML
+  metadata, aliases, arguments, inline argument discovery, and multi-step
+  prompt pipelines.
+- DONE: The local Charm documentation catalog is rendered in the TUI and CLI
+  with Glamour.
+- DONE: The docs CLI can explicitly load a live remote markdown catalog through
+  `--live`, `--remote`, `SALAMEY_DOCS_URL`, or `CRUSH_DOCS_URL`.
+- DONE: Remote docs loading has bounded index and document sizes, request
+  cancellation, a request timeout, status errors, and focused HTTP tests.
+
+## Verification
+
+- PASS: Focused command, docs, UI, application, MCP, sampling, and model tests.
+- PASS: `go build -buildvcs=false ./...`.
+- PASS: `git diff --check`.
+- ENVIRONMENTAL: `TestConfig_setDefaults` sees a pre-existing root-level
+  `/.salamey` directory and therefore resolves `/.salamey` instead of the
+  test's isolated `/tmp/.salamey` expectation. A clean environment without
+  that external fixture is required for the complete suite.
+- ENVIRONMENTAL: `TestNVIDIAProviderCatalog` requires `NVIDIA_API_KEY` to be
+  unset; with that variable unset, the focused provider tests pass.
+- KNOWN: Agent VCR cassettes can require re-recording when prompts or tool
+  output intentionally change. This is test-fixture maintenance, not a
+  product TODO.
+
+## Explicitly Scoped Roadmap
+
+The Charm capability map and SALAMEY Futures document describe optional
+experiments rather than promised release features. Huh-native onboarding,
+VHS-generated demo assets, remote SSH hosting, replay bundles, and the
+remaining future cockpit panels are not represented as implemented
+capabilities and are not release blockers for this fork. The existing
+Bubble Tea onboarding and focused landing regression tests remain the shipped
+path.

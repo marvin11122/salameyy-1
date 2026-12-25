@@ -5,8 +5,8 @@ import (
 	"log/slog"
 
 	"charm.land/lipgloss/v2"
-	"github.com/salamey/salamey/internal/config"
 	"github.com/charmbracelet/x/exp/charmtone"
+	"github.com/salamey/salamey/internal/config"
 	"github.com/spf13/cobra"
 )
 

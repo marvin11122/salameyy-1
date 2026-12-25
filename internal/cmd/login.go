@@ -9,12 +9,12 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/atotto/clipboard"
+	"github.com/pkg/browser"
 	hyperp "github.com/salamey/salamey/internal/agent/hyper"
 	"github.com/salamey/salamey/internal/config"
 	"github.com/salamey/salamey/internal/oauth"
 	"github.com/salamey/salamey/internal/oauth/copilot"
 	"github.com/salamey/salamey/internal/oauth/hyper"
-	"github.com/pkg/browser"
 	"github.com/spf13/cobra"
 )
 
@@ -120,6 +120,7 @@ func loginHyper(cfg *config.Config) error {
 
 	fmt.Println()
 	fmt.Println("You're now authenticated with Hyper!")
+	fmt.Println("SALAMEY stored the token in:", config.GlobalConfigData())
 	return nil
 }
 
@@ -185,6 +186,7 @@ func loginCopilot(cfg *config.Config) error {
 
 	fmt.Println()
 	fmt.Println("You're now authenticated with GitHub Copilot!")
+	fmt.Println("SALAMEY stored the token in:", config.GlobalConfigData())
 	return nil
 }
 

@@ -6,11 +6,11 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/salamey/salamey/internal/agent/tools"
 	"github.com/salamey/salamey/internal/message"
 	"github.com/salamey/salamey/internal/session"
 	"github.com/salamey/salamey/internal/ui/styles"
-	"github.com/charmbracelet/x/ansi"
 )
 
 // -----------------------------------------------------------------------------

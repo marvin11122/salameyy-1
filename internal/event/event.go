@@ -9,8 +9,8 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/salamey/salamey/internal/version"
 	"github.com/posthog/posthog-go"
+	"github.com/salamey/salamey/internal/version"
 )
 
 const (

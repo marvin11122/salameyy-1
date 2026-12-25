@@ -4,16 +4,18 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"sort"
+	"strings"
 
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/catwalk/pkg/catwalk"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/salamey/salamey/internal/config"
 	"github.com/salamey/salamey/internal/ui/common"
 	"github.com/salamey/salamey/internal/ui/util"
-	uv "github.com/charmbracelet/ultraviolet"
 )
 
 // ModelType represents the type of model to select.
@@ -62,14 +64,15 @@ func (mt ModelType) Placeholder() string {
 
 const (
 	onboardingModelInputPlaceholder = "Find your fave"
-	largeModelInputPlaceholder      = "Choose a model for large, complex tasks"
-	smallModelInputPlaceholder      = "Choose a model for small, simple tasks"
+	largeModelInputPlaceholder      = "Filter provider or model; top picks for large tasks"
+	smallModelInputPlaceholder      = "Filter provider or model; top picks for small tasks"
 )
 
 // ModelsID is the identifier for the model selection dialog.
 const ModelsID = "models"
 
-const defaultModelsDialogMaxWidth = 73
+const defaultModelsDialogMaxWidth = 68
+const defaultVisibleModelsPerProvider = 4
 
 // Models represents a model selection dialog.
 type Models struct {
@@ -107,6 +110,7 @@ func NewModels(com *common.Common, isOnboarding bool) (*Models, error) {
 
 	m.help = help
 	m.list = NewModelsList(t)
+	m.list.SetCompactLimit(defaultVisibleModelsPerProvider)
 	m.list.Focus()
 	m.list.SetSelected(0)
 
@@ -358,12 +362,6 @@ func (m *Models) setProviderItems() error {
 	// Track providers already added to avoid duplicates
 	addedProviders := make(map[string]bool)
 
-	// Get a list of known providers to compare against
-	knownProviders, err := config.Providers(cfg)
-	if err != nil {
-		return fmt.Errorf("failed to get providers: %w", err)
-	}
-
 	containsProviderFunc := func(id string) func(p catwalk.Provider) bool {
 		return func(p catwalk.Provider) bool {
 			return p.ID == catwalk.InferenceProvider(id)
@@ -379,8 +377,7 @@ func (m *Models) setProviderItems() error {
 		}
 
 		// Check if this provider is not in the known providers list
-		if !slices.ContainsFunc(knownProviders, containsProviderFunc(id)) ||
-			!slices.ContainsFunc(m.providers, containsProviderFunc(id)) {
+		if !slices.ContainsFunc(m.providers, containsProviderFunc(id)) {
 			provider := p.ToProvider()
 
 			// Add this unknown provider to the list
@@ -389,6 +386,8 @@ func (m *Models) setProviderItems() error {
 			addedProviders[id] = true
 
 			group := NewModelGroup(t, name, true)
+			group.ProviderID = id
+			group.PreviewLimit = previewLimitForProvider(id, currentModel.Provider, true)
 			for _, model := range p.Models {
 				item := NewModelItem(t, provider, model, m.modelType, false)
 				group.AppendItems(item)
@@ -398,23 +397,13 @@ func (m *Models) setProviderItems() error {
 				}
 			}
 			if len(group.Items) > 0 {
+				prioritizeModelItems(group.Items, m.modelType, currentModel, recentItems, provider.DefaultLargeModelID, provider.DefaultSmallModelID)
 				groups = append(groups, group)
 			}
 		}
 	}
 
-	// Move "Charm Hyper" to first position.
-	// (But still after recent models and custom providers).
-	slices.SortStableFunc(m.providers, func(a, b catwalk.Provider) int {
-		switch {
-		case a.ID == "hyper":
-			return -1
-		case b.ID == "hyper":
-			return 1
-		default:
-			return 0
-		}
-	})
+	sortProvidersForSelection(m.providers, currentModel, recentItems, cfg)
 
 	// Now add known providers from the predefined list
 	for _, provider := range m.providers {
@@ -454,20 +443,25 @@ func (m *Models) setProviderItems() error {
 		name := cmp.Or(displayProvider.Name, providerID)
 
 		group := NewModelGroup(t, name, providerConfigured)
+		group.ProviderID = providerID
+		group.PreviewLimit = previewLimitForProvider(providerID, currentModel.Provider, providerConfigured)
 		for _, model := range displayProvider.Models {
-			item := NewModelItem(t, provider, model, m.modelType, false)
+			item := NewModelItem(t, displayProvider, model, m.modelType, false)
 			group.AppendItems(item)
 			itemsMap[item.ID()] = item
-			if model.ID == currentModel.Model && string(provider.ID) == currentModel.Provider {
+			if model.ID == currentModel.Model && string(displayProvider.ID) == currentModel.Provider {
 				selectedItemID = item.ID()
 			}
 		}
 
+		prioritizeModelItems(group.Items, m.modelType, currentModel, recentItems, displayProvider.DefaultLargeModelID, displayProvider.DefaultSmallModelID)
 		groups = append(groups, group)
 	}
 
 	if len(recentItems) > 0 {
 		recentGroup := NewModelGroup(t, "Recently used", false)
+		recentGroup.ProviderID = "recent"
+		recentGroup.PreviewLimit = 0
 
 		var validRecentItems []config.SelectedModel
 		for _, recent := range recentItems {
@@ -518,4 +512,119 @@ func modelKey(providerID, modelID string) string {
 		return ""
 	}
 	return providerID + ":" + modelID
+}
+
+func prioritizeModelItems(items []*ModelItem, modelType ModelType, current config.SelectedModel, recent []config.SelectedModel, defaultLarge, defaultSmall string) {
+	recentRank := make(map[string]int, len(recent))
+	for idx, model := range recent {
+		recentRank[modelKey(model.Provider, model.Model)] = idx
+	}
+
+	sort.SliceStable(items, func(i, j int) bool {
+		leftScore := modelSelectionScore(items[i], modelType, current, recentRank, defaultLarge, defaultSmall)
+		rightScore := modelSelectionScore(items[j], modelType, current, recentRank, defaultLarge, defaultSmall)
+		if leftScore != rightScore {
+			return leftScore > rightScore
+		}
+		leftName := strings.ToLower(cmp.Or(items[i].model.Name, items[i].model.ID))
+		rightName := strings.ToLower(cmp.Or(items[j].model.Name, items[j].model.ID))
+		return leftName < rightName
+	})
+}
+
+func modelSelectionScore(item *ModelItem, modelType ModelType, current config.SelectedModel, recent map[string]int, defaultLarge, defaultSmall string) int {
+	if item == nil {
+		return 0
+	}
+	score := 0
+	key := modelKey(string(item.prov.ID), item.model.ID)
+	switch {
+	case current.Provider == string(item.prov.ID) && current.Model == item.model.ID:
+		score += 1000
+	case modelType == ModelTypeLarge && item.model.ID == defaultLarge:
+		score += 250
+	case modelType == ModelTypeSmall && item.model.ID == defaultSmall:
+		score += 250
+	case item.model.ID == defaultLarge:
+		score += 120
+	case item.model.ID == defaultSmall:
+		score += 200
+	}
+	if idx, ok := recent[key]; ok {
+		score += 120 - idx*10
+	}
+	if item.model.CanReason {
+		score += 15
+	}
+	if strings.Contains(strings.ToLower(item.model.ID), "coder") {
+		score += 10
+	}
+	return score
+}
+
+func previewLimitForProvider(providerID, currentProvider string, configured bool) int {
+	switch {
+	case providerID == "" || providerID == "recent":
+		return 0
+	case providerID == currentProvider || providerID == "llamacpp":
+		return 3
+	case configured:
+		return 2
+	default:
+		return 1
+	}
+}
+
+func sortProvidersForSelection(providers []catwalk.Provider, current config.SelectedModel, recent []config.SelectedModel, cfg *config.Config) {
+	recentProviders := make(map[string]struct{}, len(recent))
+	for _, model := range recent {
+		if model.Provider == "" {
+			continue
+		}
+		recentProviders[model.Provider] = struct{}{}
+	}
+
+	slices.SortStableFunc(providers, func(a, b catwalk.Provider) int {
+		leftRank := providerSelectionRank(a, current, recentProviders, cfg)
+		rightRank := providerSelectionRank(b, current, recentProviders, cfg)
+		if leftRank != rightRank {
+			return leftRank - rightRank
+		}
+		leftName := cmp.Or(a.Name, string(a.ID))
+		rightName := cmp.Or(b.Name, string(b.ID))
+		return cmp.Compare(leftName, rightName)
+	})
+}
+
+func providerSelectionRank(provider catwalk.Provider, current config.SelectedModel, recent map[string]struct{}, cfg *config.Config) int {
+	providerID := string(provider.ID)
+	switch {
+	case providerID == current.Provider:
+		return 0
+	case providerID == "llamacpp":
+		return 1
+	case hasRecentProvider(recent, providerID):
+		return 2
+	case providerConfigured(cfg, providerID):
+		return 3
+	case providerID == "nvidia":
+		return 4
+	case providerID == "hyper":
+		return 5
+	default:
+		return 10
+	}
+}
+
+func hasRecentProvider(recent map[string]struct{}, providerID string) bool {
+	_, ok := recent[providerID]
+	return ok
+}
+
+func providerConfigured(cfg *config.Config, providerID string) bool {
+	if cfg == nil {
+		return false
+	}
+	_, ok := cfg.Providers.Get(providerID)
+	return ok
 }

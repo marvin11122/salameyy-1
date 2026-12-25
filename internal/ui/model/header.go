@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/salamey/salamey/internal/brand"
 	"github.com/salamey/salamey/internal/config"
 	"github.com/salamey/salamey/internal/csync"
@@ -13,8 +15,6 @@ import (
 	"github.com/salamey/salamey/internal/session"
 	"github.com/salamey/salamey/internal/ui/common"
 	"github.com/salamey/salamey/internal/ui/styles"
-	uv "github.com/charmbracelet/ultraviolet"
-	"github.com/charmbracelet/x/ansi"
 )
 
 const (
@@ -42,7 +42,8 @@ func newHeader(com *common.Common) *header {
 	}
 	t := com.Styles
 	h.compactLogo = t.Header.Charm.Render(brand.HeaderMark) + " " +
-		styles.ApplyBoldForegroundGrad(t, brand.Wordmark, t.Secondary, t.Primary) + " "
+		styles.ApplyBoldForegroundGrad(t, brand.Wordmark, t.Secondary, t.Primary) +
+		" " + t.Header.KeystrokeTip.Render("/ "+brand.Edition+" ")
 	return h
 }
 
@@ -129,14 +130,14 @@ func renderHeaderDetails(
 	agentCfg := com.Config().Agents[config.AgentCoder]
 	model := com.Config().GetModelByType(agentCfg.Model)
 	percentage := (float64(session.CompletionTokens+session.PromptTokens) / float64(model.ContextWindow)) * 100
-	formattedPercentage := t.Header.Percentage.Render(fmt.Sprintf("%d%%", int(percentage)))
+	formattedPercentage := t.Header.Percentage.Render(fmt.Sprintf("CTX %d%%", int(percentage)))
 	parts = append(parts, formattedPercentage)
 
 	const keystroke = "ctrl+d"
 	if detailsOpen {
-		parts = append(parts, t.Header.Keystroke.Render(keystroke)+t.Header.KeystrokeTip.Render(" close"))
+		parts = append(parts, t.Header.Keystroke.Render(keystroke)+t.Header.KeystrokeTip.Render(" details off"))
 	} else {
-		parts = append(parts, t.Header.Keystroke.Render(keystroke)+t.Header.KeystrokeTip.Render(" open "))
+		parts = append(parts, t.Header.Keystroke.Render(keystroke)+t.Header.KeystrokeTip.Render(" details"))
 	}
 
 	dot := t.Header.Separator.Render(" • ")
@@ -148,6 +149,6 @@ func renderHeaderDetails(
 	cwd := fsext.DirTrim(fsext.PrettyPath(cfg.WorkingDir()), dirTrimLimit)
 	cwd = t.Header.WorkingDir.Render(cwd)
 
-	result := cwd + metadata
+	result := t.Header.WorkingDir.Render("WORKSPACE ") + cwd + metadata
 	return ansi.Truncate(result, max(0, availWidth), "…")
 }

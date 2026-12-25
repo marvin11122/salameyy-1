@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"charm.land/lipgloss/v2/tree"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/salamey/salamey/internal/agent"
 	"github.com/salamey/salamey/internal/agent/tools"
 	"github.com/salamey/salamey/internal/diff"
@@ -19,7 +20,6 @@ import (
 	"github.com/salamey/salamey/internal/ui/anim"
 	"github.com/salamey/salamey/internal/ui/common"
 	"github.com/salamey/salamey/internal/ui/styles"
-	"github.com/charmbracelet/x/ansi"
 )
 
 // responseContextHeight limits the number of lines displayed in tool output.

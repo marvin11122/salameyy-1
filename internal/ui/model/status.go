@@ -1,16 +1,17 @@
 package model
 
 import (
+	"image"
 	"strings"
 	"time"
 
 	"charm.land/bubbles/v2/help"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/salamey/salamey/internal/ui/common"
-	"github.com/salamey/salamey/internal/ui/util"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/salamey/salamey/internal/ui/common"
+	"github.com/salamey/salamey/internal/ui/util"
 )
 
 // DefaultStatusTTL is the default time-to-live for status messages.
@@ -23,6 +24,7 @@ type Status struct {
 	help     help.Model
 	helpKm   help.KeyMap
 	msg      util.InfoMsg
+	metrics  string
 }
 
 // NewStatus creates a new status bar and help model.
@@ -43,6 +45,10 @@ func (s *Status) SetInfoMsg(msg util.InfoMsg) {
 // ClearInfoMsg clears the status info message.
 func (s *Status) ClearInfoMsg() {
 	s.msg = util.InfoMsg{}
+}
+
+func (s *Status) HasInfoMsg() bool {
+	return !s.msg.IsEmpty()
 }
 
 // SetWidth sets the width of the status bar and help view.
@@ -67,11 +73,26 @@ func (s *Status) SetHideHelp(hideHelp bool) {
 	s.hideHelp = hideHelp
 }
 
+// SetMetrics sets the compact metrics view rendered at the right side of the
+// status bar.
+func (s *Status) SetMetrics(metrics string) {
+	s.metrics = metrics
+}
+
 // Draw draws the status bar onto the screen.
 func (s *Status) Draw(scr uv.Screen, area uv.Rectangle) {
 	if !s.hideHelp {
 		helpView := s.com.Styles.Status.Help.Render(s.help.View(s.helpKm))
 		uv.NewStyledString(helpView).Draw(scr, area)
+	}
+
+	if s.metrics != "" && s.msg.IsEmpty() {
+		metrics := s.com.Styles.Status.Metric.Render("  " + s.metrics)
+		width := min(area.Dx(), lipgloss.Width(metrics))
+		uv.NewStyledString(metrics).Draw(scr, image.Rectangle{
+			Min: image.Pt(area.Max.X-width, area.Min.Y),
+			Max: area.Max,
+		})
 	}
 
 	// Render notifications
@@ -102,9 +123,8 @@ func (s *Status) Draw(scr uv.Screen, area uv.Rectangle) {
 	ind := indStyle.String()
 	indWidth := lipgloss.Width(ind)
 	msg := strings.Join(strings.Split(s.msg.Msg, "\n"), " ")
-	msgWidth := lipgloss.Width(msg)
-	msg = ansi.Truncate(msg, area.Dx()-indWidth-msgWidth, "…")
-	padWidth := max(0, area.Dx()-indWidth-msgWidth)
+	msg = ansi.Truncate(msg, max(0, area.Dx()-indWidth), "…")
+	padWidth := max(0, area.Dx()-indWidth-lipgloss.Width(msg))
 	msg += strings.Repeat(" ", padWidth)
 	info := msgStyle.Render(msg)
 

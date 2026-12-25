@@ -10,10 +10,10 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/qjebbs/go-jsons"
 	"github.com/salamey/salamey/internal/charmdocs"
 	"github.com/salamey/salamey/internal/config"
 	"github.com/salamey/salamey/internal/home"
-	"github.com/qjebbs/go-jsons"
 	"github.com/spf13/cobra"
 )
 
@@ -52,6 +52,7 @@ type doctorReport struct {
 	cwd         string
 	configInfo  doctorConfigInfo
 	docsInfo    doctorDocsInfo
+	legacyInfo  doctorLegacyInfo
 	commandInfo []doctorStatusRow
 	dataInfo    []doctorStatusRow
 }
@@ -66,6 +67,11 @@ type doctorConfigInfo struct {
 }
 
 type doctorDocsInfo struct {
+	status string
+	detail string
+}
+
+type doctorLegacyInfo struct {
 	status string
 	detail string
 }
@@ -87,6 +93,7 @@ func inspectDoctor(cwd, dataDirFlag string) doctorReport {
 		cwd:        cwd,
 		configInfo: configInfo,
 		docsInfo:   inspectDoctorDocs(cwd),
+		legacyInfo: inspectDoctorLegacy(cwd, configInfo.resolvedDataDir),
 	}
 
 	report.commandInfo = inspectDoctorCommands(cwd, configInfo.resolvedDataDir)
@@ -148,6 +155,12 @@ func (r doctorReport) rows() []doctorStatusRow {
 		Detail:  r.docsInfo.detail,
 	})
 
+	rows = append(rows, doctorStatusRow{
+		Section: "legacy.migration",
+		Status:  r.legacyInfo.status,
+		Detail:  r.legacyInfo.detail,
+	})
+
 	rows = append(rows, r.commandInfo...)
 	rows = append(rows, r.dataInfo...)
 
@@ -192,6 +205,21 @@ func inspectDoctorDocs(cwd string) doctorDocsInfo {
 	return doctorDocsInfo{
 		status: "ok",
 		detail: fmt.Sprintf("%d docs in %s", len(catalog.Slugs()), catalog.DocsDir()),
+	}
+}
+
+func inspectDoctorLegacy(cwd, dataDir string) doctorLegacyInfo {
+	state := config.DetectLegacyState(cwd, dataDir)
+	if !state.Detected {
+		return doctorLegacyInfo{
+			status: "ok",
+			detail: "no legacy crush artifacts pending migration",
+		}
+	}
+
+	return doctorLegacyInfo{
+		status: "pending",
+		detail: fmt.Sprintf("%d legacy artifacts found in %s; run `salamey migrate --dry-run`", len(state.Pending), state.SourceDataDir),
 	}
 }
 

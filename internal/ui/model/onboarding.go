@@ -82,15 +82,15 @@ func (m *UI) initializeView() string {
 	cwd := home.Short(cfg.WorkingDir())
 	initFile := cfg.Options.InitializeAs
 
-	header := s.Header.Render("Would you like to initialize this project?")
+	header := s.Header.Render("Set up this workspace for SALAMEY?")
 	path := s.Accent.PaddingLeft(2).Render(cwd)
-	desc := s.Content.Render(fmt.Sprintf("When I initialize your codebase I examine the project and put the result into an %s file which serves as general context.", initFile))
-	hint := s.Content.Render("You can also initialize anytime via ") + s.Accent.Render("ctrl+p") + s.Content.Render(".")
-	prompt := s.Content.Render("Would you like to initialize now?")
+	desc := s.Content.Render(fmt.Sprintf("SALAMEY will map your codebase into an %s file so the forge starts with useful context.", initFile))
+	hint := s.Content.Render("You can initialize later from ") + s.Accent.Render("ctrl+p") + s.Content.Render(" whenever you need.")
+	prompt := s.Content.Render("Initialize the workspace now?")
 
 	buttons := common.ButtonGroup(m.com.Styles, []common.ButtonOpts{
-		{Text: "Yep!", Selected: m.onboarding.yesInitializeSelected},
-		{Text: "Nope", Selected: !m.onboarding.yesInitializeSelected},
+		{Text: "Initialize", Selected: m.onboarding.yesInitializeSelected},
+		{Text: "Not now", Selected: !m.onboarding.yesInitializeSelected},
 	}, " ")
 
 	// max width 60 so the text is compact

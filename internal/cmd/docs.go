@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"text/tabwriter"
 
 	"github.com/salamey/salamey/internal/charmdocs"
@@ -13,18 +14,22 @@ import (
 
 var docsCmd = &cobra.Command{
 	Use:   "docs [slug]",
-	Short: "Browse local Charm docs from docs/charm",
-	Long: `Browse the local Charm docs catalog cached in docs/charm.
+	Short: "Browse the SALAMEY developer docs catalog",
+	Long: `Browse the SALAMEY developer docs catalog.
 
-Run without arguments to list the available docs, or pass a slug to render one
-with Glamour.`,
+By default, SALAMEY reads the local cache in docs/charm. Use --live to fetch
+the current remote catalog, or --remote to provide a compatible contents API
+endpoint. SALAMEY_DOCS_URL and CRUSH_DOCS_URL can also configure the endpoint.`,
 	Args: cobra.MaximumNArgs(1),
 	Example: `
-# List local docs
+# List cached local docs
 salamey docs
 
-# Render one doc
+# Render one cached doc
 salamey docs bubbletea
+
+# List live docs
+salamey docs --live
 
 # Render via explicit subcommand
 salamey docs render glamour
@@ -39,7 +44,7 @@ salamey docs render glamour
 
 var docsListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List local Charm docs",
+	Short: "List SALAMEY docs",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		return runDocsList(cmd)
@@ -48,7 +53,7 @@ var docsListCmd = &cobra.Command{
 
 var docsRenderCmd = &cobra.Command{
 	Use:   "render <slug>",
-	Short: "Render one local Charm doc with Glamour",
+	Short: "Render one SALAMEY doc with Glamour",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runDocsRender(cmd, args[0])
@@ -56,8 +61,9 @@ var docsRenderCmd = &cobra.Command{
 }
 
 func init() {
-	docsCmd.Flags().IntP("width", "w", 0, "Markdown wrap width (0 = terminal width or 80)")
-	docsRenderCmd.Flags().IntP("width", "w", 0, "Markdown wrap width (0 = terminal width or 80)")
+	docsCmd.PersistentFlags().IntP("width", "w", 0, "Markdown wrap width (0 = terminal width or 80)")
+	docsCmd.PersistentFlags().String("remote", "", "Live remote docs contents endpoint")
+	docsCmd.PersistentFlags().Bool("live", false, "Load the live SALAMEY docs catalog instead of the local cache")
 
 	docsCmd.AddCommand(docsListCmd, docsRenderCmd)
 	rootCmd.AddCommand(docsCmd)
@@ -107,6 +113,20 @@ func loadDocsCatalog(cmd *cobra.Command) (charmdocs.Catalog, error) {
 	if err != nil {
 		return charmdocs.Catalog{}, err
 	}
+	remote, _ := cmd.Flags().GetString("remote")
+	live, _ := cmd.Flags().GetBool("live")
+	if remote == "" {
+		remote = os.Getenv("SALAMEY_DOCS_URL")
+		if remote == "" {
+			remote = os.Getenv("CRUSH_DOCS_URL")
+		}
+	}
+	if live || remote != "" {
+		if remote == "" {
+			remote = charmdocs.DefaultRemoteEndpoint
+		}
+		return charmdocs.LoadRemote(cmd.Context(), remote)
+	}
 	return charmdocs.Load(cwd)
 }
 
@@ -127,6 +147,9 @@ func docsWidth(cmd *cobra.Command) int {
 
 func relativeToRoot(root, path string) string {
 	if root == "" {
+		return path
+	}
+	if strings.HasPrefix(root, "http://") || strings.HasPrefix(root, "https://") {
 		return path
 	}
 

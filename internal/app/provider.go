@@ -4,8 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/salamey/salamey/internal/config"
 	xstrings "github.com/charmbracelet/x/exp/strings"
+	"github.com/salamey/salamey/internal/brand"
+	"github.com/salamey/salamey/internal/config"
 )
 
 // parseModelStr parses a model string into provider filter and model ID.
@@ -45,7 +46,7 @@ func findModels(providers map[string]config.ProviderConfig, largeModel, smallMod
 	} {
 		if pf.filter != "" {
 			if _, ok := providers[pf.filter]; !ok {
-				return nil, nil, fmt.Errorf("%s model: provider %q not found in configuration. Use 'crush models' to list the providers and models available to this SALAMEY install", pf.label, pf.filter)
+				return nil, nil, fmt.Errorf("%s model: provider %q not found in configuration. Use '%s models' to list the providers and models available to this SALAMEY install", pf.label, pf.filter, brand.CommandName)
 			}
 		}
 	}
@@ -78,7 +79,7 @@ func filter(modelFilter, providerFilter, model, provider string) bool {
 func validateMatches(matches []modelMatch, modelID, label string) (modelMatch, error) {
 	switch {
 	case len(matches) == 0:
-		return modelMatch{}, fmt.Errorf("%s model %q not found. Use 'crush models' to inspect the models available to this SALAMEY install", label, modelID)
+		return modelMatch{}, fmt.Errorf("%s model %q not found. Use '%s models' to inspect the models available to this SALAMEY install", label, modelID, brand.CommandName)
 	case len(matches) > 1:
 		names := make([]string, len(matches))
 		for i, m := range matches {

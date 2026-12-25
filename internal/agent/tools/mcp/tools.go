@@ -9,9 +9,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/salamey/salamey/internal/config"
 	"github.com/salamey/salamey/internal/csync"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type Tool = mcp.Tool

@@ -8,9 +8,9 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/google/uuid"
 	"github.com/salamey/salamey/internal/csync"
 	"github.com/salamey/salamey/internal/pubsub"
-	"github.com/google/uuid"
 )
 
 var ErrorPermissionDenied = errors.New("user denied permission")

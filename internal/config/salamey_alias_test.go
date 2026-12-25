@@ -119,6 +119,34 @@ func TestLookupConfigsPrefersRuntimeConfigOverCompatFallback(t *testing.T) {
 	require.Equal(t, "SALAMEY.md", cfg.Options.InitializeAs)
 }
 
+func TestLookupConfigsIncludesNearestProjectDataConfig(t *testing.T) {
+	t.Setenv(runtimeIdentityEnv, appAliasName)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "xdg-config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(t.TempDir(), "xdg-data"))
+
+	repoDir := t.TempDir()
+	workDir := filepath.Join(repoDir, "nested", "project")
+	dataDir := filepath.Join(repoDir, defaultDataDirectoryAlias)
+	require.NoError(t, os.MkdirAll(workDir, 0o755))
+	require.NoError(t, os.MkdirAll(dataDir, 0o755))
+
+	require.NoError(t, os.WriteFile(
+		filepath.Join(repoDir, configFileName(appAliasName)),
+		[]byte(`{"options":{"initialize_as":"SALAMEY.md"}}`),
+		0o644,
+	))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(dataDir, configFileName(appAliasName)),
+		[]byte(`{"models":{"large":{"provider":"llamacpp","model":"qwen-local"}}}`),
+		0o644,
+	))
+
+	cfg, err := loadFromConfigPaths(lookupConfigs(workDir))
+	require.NoError(t, err)
+	require.Equal(t, "llamacpp", cfg.Models[SelectedModelTypeLarge].Provider)
+	require.Equal(t, "qwen-local", cfg.Models[SelectedModelTypeLarge].Model)
+}
+
 func TestLookupConfigsPrefersCrushConfigInCrushMode(t *testing.T) {
 	t.Setenv(runtimeIdentityEnv, appName)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "xdg-config"))

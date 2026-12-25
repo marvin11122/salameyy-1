@@ -4,6 +4,9 @@ const (
 	AppName     = "SALAMEY"
 	CommandName = "salamey"
 	Wordmark    = "SALAMEY"
-	HeaderMark  = "Forklab"
-	Tagline     = "A living terminal-first coding forge"
+	HeaderMark  = "✦"
+	Edition     = "FORGE"
+	ProductLine = "SALAMEY // FORGE"
+	Tagline     = "Terminal-native AI coding forge"
+	Motto       = "BUILD BOLD. SHIP CLEAN."
 )

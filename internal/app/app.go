@@ -18,6 +18,9 @@ import (
 	"charm.land/catwalk/pkg/catwalk"
 	"charm.land/fantasy"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/exp/charmtone"
+	"github.com/charmbracelet/x/term"
 	"github.com/salamey/salamey/internal/agent"
 	"github.com/salamey/salamey/internal/agent/tools/mcp"
 	"github.com/salamey/salamey/internal/config"
@@ -37,9 +40,6 @@ import (
 	"github.com/salamey/salamey/internal/ui/styles"
 	"github.com/salamey/salamey/internal/update"
 	"github.com/salamey/salamey/internal/version"
-	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/exp/charmtone"
-	"github.com/charmbracelet/x/term"
 )
 
 // UpdateAvailableMsg is sent when a new version is available.

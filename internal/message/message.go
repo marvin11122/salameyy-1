@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/salamey/salamey/internal/db"
 	"github.com/salamey/salamey/internal/pubsub"
-	"github.com/google/uuid"
 )
 
 type CreateMessageParams struct {

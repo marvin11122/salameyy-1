@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"charm.land/fantasy"
-	"github.com/salamey/salamey/internal/lsp"
 	"github.com/charmbracelet/x/powernap/pkg/lsp/protocol"
+	"github.com/salamey/salamey/internal/lsp"
 )
 
 type DiagnosticsParams struct {

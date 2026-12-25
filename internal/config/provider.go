@@ -7,20 +7,23 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 
 	"charm.land/catwalk/pkg/catwalk"
 	"charm.land/catwalk/pkg/embedded"
+	"github.com/charmbracelet/x/etag"
 	"github.com/salamey/salamey/internal/agent/hyper"
 	"github.com/salamey/salamey/internal/csync"
 	"github.com/salamey/salamey/internal/home"
-	"github.com/charmbracelet/x/etag"
+	"github.com/salamey/salamey/internal/llamacpp"
 )
 
 type syncer[T any] interface {
@@ -162,7 +165,7 @@ func Providers(cfg *Config) ([]catwalk.Provider, error) {
 			items, err := catwalkSyncer.Get(ctx)
 			if err != nil {
 				catwalkURL := fmt.Sprintf("%s/v2/providers", cmp.Or(os.Getenv("CATWALK_URL"), defaultCatwalkURL))
-				errs = append(errs, fmt.Errorf("SALAMEY was unable to fetch an updated list of providers from %s. Consider setting CRUSH_DISABLE_PROVIDER_AUTO_UPDATE=1 to use the embedded providers bundled with this SALAMEY release. You can also update providers manually with crush update-providers. For more info see crush update-providers --help.\n\nCause: %w", catwalkURL, err)) //nolint:staticcheck
+				errs = append(errs, fmt.Errorf("SALAMEY was unable to fetch an updated list of providers from %s. Consider setting SALAMEY_DISABLE_PROVIDER_AUTO_UPDATE=1 to use the embedded providers bundled with this SALAMEY release. CRUSH_DISABLE_PROVIDER_AUTO_UPDATE remains accepted for compatibility. You can also update providers manually with salamey update-providers. For more info see salamey update-providers --help.\n\nCause: %w", catwalkURL, err)) //nolint:staticcheck
 				return
 			}
 			providers.Append(items...)
@@ -188,7 +191,255 @@ func Providers(cfg *Config) ([]catwalk.Provider, error) {
 		providerList = slices.Collect(providers.Seq())
 		providerErr = errors.Join(errs...)
 	})
-	return providerList, providerErr
+
+	providers := slices.Clone(providerList)
+	if cfg != nil && cfg.Options != nil && !cfg.Options.DisableDefaultProviders {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		nvidia, err := nvidiaProvider(ctx, cfg)
+		cancel()
+		if err != nil {
+			slog.Debug("Using static NVIDIA provider catalog", "err", err)
+			nvidia = staticNVIDIAProvider()
+		}
+		providers = appendProviderIfMissing(providers, nvidia)
+	}
+	if !testing.Testing() {
+		// Quick check: is llama already running? Only wait 2s for this probe.
+		pingCtx, pingCancel := context.WithTimeout(context.Background(), 2*time.Second)
+		provider, err := localLlamaProviderFromURL(pingCtx, localLlamaBaseURL(cfg))
+		pingCancel()
+		if err == nil {
+			providers = prependProvider(providers, provider)
+		} else if shouldAutoStartLocalLlama(cfg) {
+			// Auto-start needs full model-load timeout — don't use the 2s probe context.
+			startCtx, startCancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			manager := llamacpp.NewManager(cfg.Options.DataDirectory)
+			if _, startErr := manager.Start(startCtx, localLlamaStartOptions(cfg)); startErr != nil {
+				slog.Warn("Failed to auto-start llama.cpp", "error", startErr)
+			} else {
+				provider, err = localLlamaProviderFromURL(startCtx, localLlamaBaseURL(cfg))
+				if err == nil {
+					slog.Info("Successfully auto-started llama.cpp")
+					providers = prependProvider(providers, provider)
+				}
+			}
+			startCancel()
+		}
+	}
+	return providers, providerErr
+}
+
+func localLlamaProvider(ctx context.Context, cfg *Config) (catwalk.Provider, error) {
+	if cfg != nil && cfg.Options != nil && cfg.Options.LlamaCPP != nil && cfg.Options.LlamaCPP.Disabled {
+		return catwalk.Provider{}, fmt.Errorf("local llama.cpp runtime disabled")
+	}
+
+	baseURL := localLlamaBaseURL(cfg)
+	if envURL, ok := lookupCompatEnv("LLAMA_BASE_URL"); ok && strings.TrimSpace(envURL) != "" {
+		baseURL = envURL
+	}
+	provider, err := localLlamaProviderFromURL(ctx, baseURL)
+	if err != nil {
+		if shouldAutoStartLocalLlama(cfg) {
+			manager := llamacpp.NewManager(cfg.Options.DataDirectory)
+			if _, startErr := manager.Start(ctx, localLlamaStartOptions(cfg)); startErr != nil {
+				slog.Warn("Failed to auto-start llama.cpp", "baseURL", baseURL, "error", startErr)
+			} else {
+				provider, err = localLlamaProviderFromURL(ctx, baseURL)
+				if err == nil {
+					slog.Info("Successfully auto-started llama.cpp", "baseURL", baseURL)
+					return provider, nil
+				}
+			}
+		}
+		slog.Warn("Failed to connect to llama.cpp server", "baseURL", baseURL, "error", err)
+		if fallback, ok := fallbackLocalLlamaProvider(cfg, baseURL); ok {
+			slog.Info("Using fallback llama.cpp provider metadata", "baseURL", baseURL, "models", len(fallback.Models))
+			return fallback, nil
+		}
+		slog.Info("To use llama.cpp with salamey, start the server with: llama.cpp/server -m <model.gguf> --host 127.0.0.1 --port 8080")
+		return catwalk.Provider{}, err
+	}
+	slog.Info("Successfully connected to llama.cpp server", "baseURL", baseURL, "models", len(provider.Models))
+	return provider, nil
+}
+
+func localLlamaProviderFromURL(ctx context.Context, baseURL string) (catwalk.Provider, error) {
+	return llamacpp.ProviderFromURL(ctx, baseURL)
+}
+
+func fallbackLocalLlamaProvider(cfg *Config, baseURL string) (catwalk.Provider, bool) {
+	if cfg == nil {
+		return catwalk.Provider{}, false
+	}
+
+	modelIDs := make([]string, 0, 4)
+	addModelID := func(id string) {
+		id = normalizeLocalLlamaModelID(id)
+		if id == "" || slices.Contains(modelIDs, id) {
+			return
+		}
+		modelIDs = append(modelIDs, id)
+	}
+
+	if cfg.Options != nil && cfg.Options.LlamaCPP != nil {
+		addModelID(cfg.Options.LlamaCPP.Model)
+	}
+	if model, ok := cfg.Models[SelectedModelTypeLarge]; ok && strings.TrimSpace(model.Provider) == "llamacpp" {
+		addModelID(model.Model)
+	}
+	if model, ok := cfg.Models[SelectedModelTypeSmall]; ok && strings.TrimSpace(model.Provider) == "llamacpp" {
+		addModelID(model.Model)
+	}
+	for _, recent := range cfg.RecentModels {
+		for _, model := range recent {
+			if strings.TrimSpace(model.Provider) == "llamacpp" {
+				addModelID(model.Model)
+			}
+		}
+	}
+	if providerCfg, ok := cfg.Providers.Get("llamacpp"); ok {
+		for _, model := range providerCfg.Models {
+			addModelID(model.ID)
+		}
+	}
+	if len(modelIDs) == 0 {
+		return catwalk.Provider{}, false
+	}
+
+	contextWindow := int64(32768)
+	if cfg.Options != nil && cfg.Options.LlamaCPP != nil && cfg.Options.LlamaCPP.ContextSize > 0 {
+		contextWindow = int64(cfg.Options.LlamaCPP.ContextSize)
+	}
+
+	models := make([]catwalk.Model, 0, len(modelIDs))
+	modelInfos := make([]llamacpp.ModelInfo, 0, len(modelIDs))
+	for _, id := range modelIDs {
+		models = append(models, catwalk.Model{
+			ID:               id,
+			Name:             id,
+			ContextWindow:    contextWindow,
+			DefaultMaxTokens: min(int64(8192), contextWindow),
+		})
+		modelInfos = append(modelInfos, llamacpp.ModelInfo{
+			ID:            id,
+			Name:          id,
+			ContextWindow: contextWindow,
+		})
+	}
+
+	large, small := llamacpp.SelectDefaultModels(modelInfos)
+	largeID := large.ID
+	if model, ok := cfg.Models[SelectedModelTypeLarge]; ok && strings.TrimSpace(model.Provider) == "llamacpp" {
+		if id := normalizeLocalLlamaModelID(model.Model); id != "" {
+			largeID = id
+		}
+	}
+	smallID := cmp.Or(small.ID, largeID)
+	if model, ok := cfg.Models[SelectedModelTypeSmall]; ok && strings.TrimSpace(model.Provider) == "llamacpp" {
+		if id := normalizeLocalLlamaModelID(model.Model); id != "" {
+			smallID = id
+		}
+	}
+
+	return catwalk.Provider{
+		Name:                "llama.cpp",
+		ID:                  catwalk.InferenceProvider("llamacpp"),
+		APIEndpoint:         normalizeLlamaBaseURL(baseURL),
+		Type:                catwalk.TypeOpenAICompat,
+		DefaultLargeModelID: largeID,
+		DefaultSmallModelID: smallID,
+		Models:              models,
+	}, true
+}
+
+func normalizeLocalLlamaModelID(id string) string {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return ""
+	}
+	if strings.ContainsAny(id, `/\\`) {
+		return filepath.Base(id)
+	}
+	return id
+}
+
+func ProviderUsesKeylessLocalAuth(providerID, baseURL string) bool {
+	if providerID == "llamacpp" {
+		return true
+	}
+	baseURL = strings.ToLower(strings.TrimSpace(baseURL))
+	if baseURL == "" {
+		return false
+	}
+	return strings.HasPrefix(baseURL, "http://127.0.0.1:") ||
+		strings.HasPrefix(baseURL, "http://localhost:") ||
+		strings.HasPrefix(baseURL, "https://127.0.0.1:") ||
+		strings.HasPrefix(baseURL, "https://localhost:")
+}
+
+func normalizeLlamaBaseURL(baseURL string) string {
+	return llamacpp.NormalizeBaseURL(baseURL, "", 0)
+}
+
+func localLlamaBaseURL(cfg *Config) string {
+	if cfg != nil && cfg.Options != nil && cfg.Options.LlamaCPP != nil {
+		opts := cfg.Options.LlamaCPP
+		return llamacpp.NormalizeBaseURL(opts.BaseURL, opts.Host, opts.Port)
+	}
+	return llamacpp.DefaultBaseURL
+}
+
+func shouldAutoStartLocalLlama(cfg *Config) bool {
+	if cfg == nil || cfg.Options == nil || cfg.Options.LlamaCPP == nil {
+		return false
+	}
+	opts := cfg.Options.LlamaCPP
+	return !opts.Disabled && opts.AutoStart && strings.TrimSpace(opts.Model) != ""
+}
+
+func localLlamaStartOptions(cfg *Config) llamacpp.StartOptions {
+	opts := cfg.Options.LlamaCPP
+	timeout := time.Duration(opts.HealthcheckTimeout) * time.Second
+	return llamacpp.StartOptions{
+		Command:            opts.Command,
+		Args:               slices.Clone(opts.Args),
+		Env:                maps.Clone(opts.Env),
+		BaseURL:            localLlamaBaseURL(cfg),
+		ModelPath:          opts.Model,
+		Host:               opts.Host,
+		Port:               opts.Port,
+		WorkingDir:         opts.WorkingDir,
+		HealthcheckTimeout: timeout,
+		ContextSize:        opts.ContextSize,
+		GPULayers:          opts.GPULayers,
+		Threads:            opts.Threads,
+		Parallel:           opts.Parallel,
+		FlashAttention:     opts.FlashAttention,
+		NoMMap:             opts.NoMMap,
+	}
+}
+
+func appendProviderIfMissing(providers []catwalk.Provider, provider catwalk.Provider) []catwalk.Provider {
+	for i, existing := range providers {
+		if existing.ID != provider.ID {
+			continue
+		}
+		providers[i] = provider
+		return providers
+	}
+	return append(providers, provider)
+}
+
+func prependProvider(providers []catwalk.Provider, provider catwalk.Provider) []catwalk.Provider {
+	for i, existing := range providers {
+		if existing.ID != provider.ID {
+			continue
+		}
+		providers = append(providers[:i], providers[i+1:]...)
+		break
+	}
+	return append([]catwalk.Provider{provider}, providers...)
 }
 
 type cache[T any] struct {

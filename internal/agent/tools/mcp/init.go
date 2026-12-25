@@ -1,5 +1,5 @@
 // Package mcp provides functionality for managing Model Context Protocol (MCP)
-// clients within the Crush application.
+// clients within the SALAMEY application.
 package mcp
 
 import (
@@ -16,13 +16,14 @@ import (
 	"sync"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/salamey/salamey/internal/brand"
 	"github.com/salamey/salamey/internal/config"
 	"github.com/salamey/salamey/internal/csync"
 	"github.com/salamey/salamey/internal/home"
 	"github.com/salamey/salamey/internal/permission"
 	"github.com/salamey/salamey/internal/pubsub"
 	"github.com/salamey/salamey/internal/version"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func parseLevel(level mcp.LoggingLevel) slog.Level {
@@ -324,9 +325,9 @@ func createSession(ctx context.Context, name string, m config.MCPConfig, resolve
 
 	client := mcp.NewClient(
 		&mcp.Implementation{
-			Name:    "crush",
+			Name:    brand.CommandName,
 			Version: version.Version,
-			Title:   "Crush",
+			Title:   brand.AppName,
 		},
 		&mcp.ClientOptions{
 			ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) {

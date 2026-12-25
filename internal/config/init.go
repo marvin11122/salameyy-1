@@ -19,6 +19,9 @@ type ProjectInitFlag struct {
 }
 
 func Init(workingDir, dataDir string, debug bool) (*Config, error) {
+	if _, err := Bootstrap(); err != nil {
+		return nil, err
+	}
 	cfg, err := Load(workingDir, dataDir, debug)
 	if err != nil {
 		return nil, err

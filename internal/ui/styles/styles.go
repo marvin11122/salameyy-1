@@ -12,8 +12,8 @@ import (
 	"charm.land/glamour/v2/ansi"
 	"charm.land/lipgloss/v2"
 	"github.com/alecthomas/chroma/v2"
-	"github.com/salamey/salamey/internal/ui/diffview"
 	"github.com/charmbracelet/x/exp/charmtone"
+	"github.com/salamey/salamey/internal/ui/diffview"
 )
 
 const (
@@ -73,13 +73,28 @@ type Styles struct {
 
 	// Header
 	Header struct {
-		Charm        lipgloss.Style // Style for "Charm™" label
+		Charm        lipgloss.Style // Style for the SALAMEY mark
 		Diagonals    lipgloss.Style // Style for diagonal separators (╱)
 		Percentage   lipgloss.Style // Style for context percentage
 		Keystroke    lipgloss.Style // Style for keystroke hints (e.g., "ctrl+d")
 		KeystrokeTip lipgloss.Style // Style for keystroke action text (e.g., "open", "close")
 		WorkingDir   lipgloss.Style // Style for current working directory
 		Separator    lipgloss.Style // Style for separator dots (•)
+	}
+
+	// Landing is the visual language for the first-run workspace shell.
+	Landing struct {
+		Eyebrow        lipgloss.Style
+		Tagline        lipgloss.Style
+		Panel          lipgloss.Style
+		PanelTitle     lipgloss.Style
+		PanelRule      lipgloss.Style
+		Label          lipgloss.Style
+		Value          lipgloss.Style
+		Meta           lipgloss.Style
+		Ready          lipgloss.Style
+		Key            lipgloss.Style
+		KeyDescription lipgloss.Style
 	}
 
 	CompactDetails struct {
@@ -405,7 +420,8 @@ type Styles struct {
 
 	// Status bar and help
 	Status struct {
-		Help lipgloss.Style
+		Help   lipgloss.Style
+		Metric lipgloss.Style
 
 		ErrorIndicator   lipgloss.Style
 		WarnIndicator    lipgloss.Style
@@ -418,6 +434,14 @@ type Styles struct {
 		InfoMessage    lipgloss.Style
 		UpdateMessage  lipgloss.Style
 		SuccessMessage lipgloss.Style
+	}
+
+	// Metrics styles
+	Metrics struct {
+		TokenRate        lipgloss.Style // Style for token rate display (e.g., "100 tok/s")
+		MemoryBar        lipgloss.Style // Style for memory usage bar
+		LatencyIndicator lipgloss.Style // Style for latency indicator (e.g., "123ms")
+		QueueSize        lipgloss.Style // Style for queue size display (e.g., "Q: 3")
 	}
 
 	// Completions popup styles
@@ -496,10 +520,9 @@ func (s *Styles) DialogHelpStyles() help.Styles {
 // DefaultStyles returns the default styles for the UI.
 func DefaultStyles() Styles {
 	var (
-		primary   = charmtone.Citron
+		primary   = charmtone.Zest
 		secondary = charmtone.Malibu
 		tertiary  = charmtone.Coral
-		// accent    = charmtone.Zest
 
 		// Backgrounds
 		bgBase        = charmtone.Pepper
@@ -1093,6 +1116,27 @@ func DefaultStyles() Styles {
 	s.Header.WorkingDir = s.Muted
 	s.Header.Separator = s.Subtle
 
+	// Landing workspace shell.
+	s.Landing.Eyebrow = base.Foreground(secondary).Bold(true)
+	s.Landing.Tagline = base.Foreground(fgSubtle)
+	s.Landing.Panel = base.
+		Background(bgBaseLighter).
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(border).
+		Padding(1, 1)
+	s.Landing.PanelTitle = base.Foreground(secondary).Bold(true)
+	s.Landing.PanelRule = base.Foreground(border)
+	s.Landing.Label = base.Foreground(fgMuted).Bold(true)
+	s.Landing.Value = base.Foreground(fgBase)
+	s.Landing.Meta = base.Foreground(fgSubtle)
+	s.Landing.Ready = base.
+		Foreground(bgBase).
+		Background(green).
+		Bold(true).
+		Padding(0, 1)
+	s.Landing.Key = base.Foreground(primary).Bold(true)
+	s.Landing.KeyDescription = base.Foreground(fgSubtle)
+
 	s.CompactDetails.Title = s.Base
 	s.CompactDetails.View = s.Base.Padding(0, 1, 1, 1).Border(lipgloss.RoundedBorder()).BorderForeground(borderFocus)
 	s.CompactDetails.Version = s.Muted
@@ -1331,11 +1375,12 @@ func DefaultStyles() Styles {
 	s.Dialog.Sessions.RenamingingItemFocused = s.Dialog.SelectedItem.UnsetBackground().UnsetForeground()
 	s.Dialog.Sessions.RenamingPlaceholder = base.Foreground(charmtone.Squid)
 
-	s.Status.Help = lipgloss.NewStyle().Padding(0, 1)
-	s.Status.SuccessIndicator = base.Foreground(bgSubtle).Background(green).Padding(0, 1).Bold(true).SetString("OKAY!")
+	s.Status.Help = base.Background(bgSubtle).Padding(0, 1)
+	s.Status.Metric = base.Foreground(fgSubtle).Background(bgSubtle).Padding(0, 1)
+	s.Status.SuccessIndicator = base.Foreground(bgSubtle).Background(green).Padding(0, 1).Bold(true).SetString("READY")
 	s.Status.InfoIndicator = s.Status.SuccessIndicator
-	s.Status.UpdateIndicator = s.Status.SuccessIndicator.SetString("HEY!")
-	s.Status.WarnIndicator = s.Status.SuccessIndicator.Foreground(bgOverlay).Background(yellow).SetString("WARNING")
+	s.Status.UpdateIndicator = s.Status.SuccessIndicator.SetString("SYNC")
+	s.Status.WarnIndicator = s.Status.SuccessIndicator.Foreground(bgOverlay).Background(yellow).SetString("WARN")
 	s.Status.ErrorIndicator = s.Status.SuccessIndicator.Foreground(bgBase).Background(red).SetString("ERROR")
 	s.Status.SuccessMessage = base.Foreground(bgSubtle).Background(greenDark).Padding(0, 1)
 	s.Status.InfoMessage = s.Status.SuccessMessage
@@ -1364,6 +1409,12 @@ func DefaultStyles() Styles {
 	s.Pills.HelpText = s.Subtle
 	s.Pills.Area = base
 	s.Pills.TodoSpinner = base.Foreground(greenDark)
+
+	// Metrics styles
+	s.Metrics.TokenRate = base.Foreground(greenDark)
+	s.Metrics.MemoryBar = base.Foreground(blue)
+	s.Metrics.LatencyIndicator = base.Foreground(yellow)
+	s.Metrics.QueueSize = base.Foreground(secondary)
 
 	return s
 }

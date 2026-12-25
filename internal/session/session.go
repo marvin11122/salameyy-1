@@ -8,10 +8,10 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/salamey/salamey/internal/db"
 	"github.com/salamey/salamey/internal/event"
 	"github.com/salamey/salamey/internal/pubsub"
-	"github.com/google/uuid"
 )
 
 type TodoStatus string

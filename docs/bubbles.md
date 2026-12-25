@@ -8,14 +8,14 @@
 [![Go ReportCard](https://goreportcard.com/badge/charmbracelet/bubbles)](https://goreportcard.com/report/charmbracelet/bubbles)
 
 Primatives for [Bubble Tea](https://github.com/charmbracelet/bubbletea)
-applications. These components are used in production in [Crush][crush], and [many other applications][otherstuff].
+applications. These components are used in production in [SALAMEY][salamey], and [many other applications][otherstuff].
 
 > [!TIP]
 >
 > Upgrading from v1? Check out the [upgrade guide](./UPGRADE_GUIDE_V2.md), or
 > point your LLM at it and let it go to town.
 
-[crush]: https://github.com/charmbracelet/crush
+[salamey]: https://github.com/salamey/salamey
 [otherstuff]: https://github.com/charmbracelet/bubbletea/#bubble-tea-in-the-wild
 
 ## Spinner

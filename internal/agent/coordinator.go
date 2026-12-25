@@ -55,6 +55,20 @@ var (
 	errSmallModelNotFound              = errors.New("small model not found in provider config")
 )
 
+const localLlamaSystemPromptPrefix = `<local-llama-rules>
+You are running on a local llama.cpp coding model.
+
+For any codebase task, prefer tools over freeform guessing.
+- If the task mentions files, code, functions, tests, bugs, or edits, call tools first.
+- For coding work, keep using tools until you have repository evidence or an applied change.
+- The first useful move is usually ls, glob, grep, view, edit, multiedit, write, bash, or todos.
+- Read before editing.
+- Do not claim a change was made unless a tool actually made it.
+- If a file operation is needed, use the appropriate tool instead of describing the plan.
+- If you are about to answer with prose only for a coding task, stop and call a tool instead.
+- Keep answers short after tool work completes.
+</local-llama-rules>`
+
 type Coordinator interface {
 	// INFO: (kujtim) this is not used yet we will use this when we have multiple agents
 	// SetMainAgent(string)
@@ -84,6 +98,35 @@ type coordinator struct {
 	agents       map[string]SessionAgent
 
 	readyWg errgroup.Group
+}
+
+func systemPromptPrefixForProvider(providerCfg config.ProviderConfig) string {
+	prefix := strings.TrimSpace(providerCfg.SystemPromptPrefix)
+	if providerCfg.ID != string(catwalk.InferenceProvider("llamacpp")) {
+		return prefix
+	}
+	if strings.Contains(prefix, "<local-llama-rules>") {
+		return prefix
+	}
+	if prefix == "" {
+		return localLlamaSystemPromptPrefix
+	}
+	return localLlamaSystemPromptPrefix + "\n\n" + prefix
+}
+
+func localLlamaExtraBody(model config.SelectedModel, extraBody map[string]any) map[string]any {
+	body := maps.Clone(extraBody)
+	if body == nil {
+		body = map[string]any{}
+	}
+	body["stream"] = true
+
+	parallelToolCalls := false
+	if model.Sampling != nil && model.Sampling.ParallelToolCalls != nil {
+		parallelToolCalls = *model.Sampling.ParallelToolCalls
+	}
+	body["parallel_tool_calls"] = parallelToolCalls
+	return body
 }
 
 func NewCoordinator(
@@ -214,8 +257,8 @@ func getProviderOptions(model Model, providerCfg config.ProviderConfig) fantasy.
 	providerCfgOpts := []byte("{}")
 	catwalkOpts := []byte("{}")
 
-	if model.ModelCfg.ProviderOptions != nil {
-		data, err := json.Marshal(model.ModelCfg.ProviderOptions)
+	if modelOptions := model.ModelCfg.EffectiveProviderOptions(); modelOptions != nil {
+		data, err := json.Marshal(modelOptions)
 		if err == nil {
 			cfgOpts = data
 		}
@@ -382,7 +425,7 @@ func (c *coordinator) buildAgent(ctx context.Context, prompt *prompt.Prompt, age
 	result := NewSessionAgent(SessionAgentOptions{
 		large,
 		small,
-		largeProviderCfg.SystemPromptPrefix,
+		systemPromptPrefixForProvider(largeProviderCfg),
 		"",
 		isSubAgent,
 		c.cfg.Options.DisableAutoSummarize,
@@ -397,6 +440,9 @@ func (c *coordinator) buildAgent(ctx context.Context, prompt *prompt.Prompt, age
 		if err != nil {
 			return err
 		}
+		if overlay := strings.TrimSpace(config.BuildDeveloperPromptOverlay(*c.cfg)); overlay != "" {
+			systemPrompt += "\n\n" + overlay
+		}
 		result.SetSystemPrompt(systemPrompt)
 		return nil
 	})
@@ -406,6 +452,12 @@ func (c *coordinator) buildAgent(ctx context.Context, prompt *prompt.Prompt, age
 		if err != nil {
 			return err
 		}
+
+		// Enable tools for llama.cpp - test if it supports tool calling
+		if large.ModelCfg.Provider == string(catwalk.InferenceProvider("llamacpp")) {
+			slog.Info("Enabling tools for llama.cpp provider")
+		}
+
 		result.SetTools(tools)
 		return nil
 	})
@@ -829,6 +881,9 @@ func (c *coordinator) buildProvider(providerCfg config.ProviderConfig, model con
 				providerCfg.ExtraBody = map[string]any{}
 			}
 			providerCfg.ExtraBody["tool_stream"] = true
+		}
+		if providerCfg.ID == string(catwalk.InferenceProvider("llamacpp")) {
+			providerCfg.ExtraBody = localLlamaExtraBody(model, providerCfg.ExtraBody)
 		}
 		return c.buildOpenaiCompatProvider(baseURL, apiKey, headers, providerCfg.ExtraBody, providerCfg.ID, isSubAgent)
 	case hyper.Name:

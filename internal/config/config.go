@@ -27,10 +27,10 @@ import (
 )
 
 const (
-	appName                   = "salamey"
-	appAliasName              = "crush"
-	defaultDataDirectory      = ".salamey"
-	defaultDataDirectoryAlias = ".crush"
+	appName                   = "crush"
+	appAliasName              = "salamey"
+	defaultDataDirectory      = ".crush"
+	defaultDataDirectoryAlias = ".salamey"
 	defaultInitializeAs       = "AGENTS.md"
 )
 
@@ -90,6 +90,9 @@ type SelectedModel struct {
 	// Used by anthropic models that can reason to indicate if the model should think.
 	Think bool `json:"think,omitempty" jsonschema:"description=Enable thinking mode for Anthropic models that support reasoning"`
 
+	// Named sampling preset applied to the model config.
+	SamplingPreset string `json:"sampling_preset,omitempty" jsonschema:"description=Named SALAMEY sampling preset applied to this model,example=focused-82"`
+
 	// Overrides the default model configuration.
 	MaxTokens        int64    `json:"max_tokens,omitempty" jsonschema:"description=Maximum number of tokens for model responses,maximum=200000,example=4096"`
 	Temperature      *float64 `json:"temperature,omitempty" jsonschema:"description=Sampling temperature,minimum=0,maximum=1,example=0.7"`
@@ -100,6 +103,9 @@ type SelectedModel struct {
 
 	// Override provider specific options.
 	ProviderOptions map[string]any `json:"provider_options,omitempty" jsonschema:"description=Additional provider-specific options for the model"`
+
+	// SALAMEY-specific runtime tuning layered on top of provider settings.
+	Sampling *SamplingOptions `json:"sampling,omitempty" jsonschema:"description=Advanced SALAMEY sampling and orchestration controls"`
 }
 
 type ProviderConfig struct {
@@ -208,11 +214,59 @@ type LSPConfig struct {
 type TUIOptions struct {
 	CompactMode bool   `json:"compact_mode,omitempty" jsonschema:"description=Enable compact mode for the TUI interface,default=false"`
 	DiffMode    string `json:"diff_mode,omitempty" jsonschema:"description=Diff mode for the TUI interface,enum=unified,enum=split"`
-	// Here we can add themes later or any TUI related options
-	//
+	LayoutMode  string `json:"layout_mode,omitempty" jsonschema:"description=Layout mode for the TUI interface,enum=crush,enum=atlas,default=crush"`
+	Theme       string `json:"theme,omitempty" jsonschema:"description=Visual theme for the TUI interface,example=salamey-bloom"`
+
+	AnimationSpeed     string `json:"animation_speed,omitempty" jsonschema:"description=Animation speed for UI elements,enum=off,enum=slow,enum=medium,enum=fast,default=medium"`
+	UIDensity          string `json:"ui_density,omitempty" jsonschema:"description=UI density level,enum=compact,enum=comfortable,enum=spacious,default=comfortable"`
+	ShowSidebar        *bool  `json:"show_sidebar,omitempty" jsonschema:"description=Show or hide the sidebar,default=true"`
+	ShowTimestamps     *bool  `json:"show_timestamps,omitempty" jsonschema:"description=Show timestamps on messages,default=false"`
+	ShowKeyhints       *bool  `json:"show_keyhints,omitempty" jsonschema:"description=Show keyboard shortcuts in help,default=true"`
+	ShowMCPDiagnostics *bool  `json:"show_mcp_diagnostics,omitempty" jsonschema:"description=Show extended MCP diagnostics in the sidebar,default=false"`
+
+	MarkdownStyle string `json:"markdown_style,omitempty" jsonschema:"description=Markdown rendering style,enum=compact,enum=detailed,enum=plain,default=detailed"`
+	CodeTheme     string `json:"code_theme,omitempty" jsonschema:"description=Code syntax highlighting theme,example=monokai,example=dracula,example=github-dark"`
+
+	CursorStyle     string `json:"cursor_style,omitempty" jsonschema:"description=Cursor shape,enum=block,enum=underline,enum=beam,default=block"`
+	ScrollbackLines int    `json:"scrollback_lines,omitempty" jsonschema:"description=Number of scrollback lines to keep,default=10000"`
 
 	Completions Completions `json:"completions,omitzero" jsonschema:"description=Completions UI options"`
 	Transparent *bool       `json:"transparent,omitempty" jsonschema:"description=Enable transparent background for the TUI interface,default=false"`
+}
+
+type LlamaCPPOptions struct {
+	Command            string            `json:"command,omitempty" jsonschema:"description=Command used to launch a local llama.cpp server,example=llama-server"`
+	Args               []string          `json:"args,omitempty" jsonschema:"description=Additional arguments appended when launching llama.cpp,example=--jinja"`
+	Env                map[string]string `json:"env,omitempty" jsonschema:"description=Environment variables applied to the local llama.cpp process"`
+	BaseURL            string            `json:"base_url,omitempty" jsonschema:"description=Explicit base URL for the local llama.cpp OpenAI-compatible endpoint,format=uri,example=http://127.0.0.1:8080/v1/"`
+	Model              string            `json:"model,omitempty" jsonschema:"description=Path to the GGUF model to launch with llama.cpp,example=/models/qwen.gguf"`
+	Host               string            `json:"host,omitempty" jsonschema:"description=Host used when SALAMEY starts llama.cpp,default=127.0.0.1"`
+	Port               int               `json:"port,omitempty" jsonschema:"description=Port used when SALAMEY starts llama.cpp,default=8080"`
+	WorkingDir         string            `json:"working_dir,omitempty" jsonschema:"description=Working directory for the llama.cpp process"`
+	AutoStart          bool              `json:"auto_start,omitempty" jsonschema:"description=Automatically launch llama.cpp when the configured local endpoint is unavailable,default=false"`
+	Disabled           bool              `json:"disabled,omitempty" jsonschema:"description=Disable local llama.cpp discovery and auto-start,default=false"`
+	HealthcheckTimeout int               `json:"healthcheck_timeout,omitempty" jsonschema:"description=Seconds to wait for llama.cpp to expose /v1/models after launch,default=20"`
+	ContextSize        int               `json:"context_size,omitempty" jsonschema:"description=Context size passed to llama.cpp when launching locally,example=32768"`
+	GPULayers          int               `json:"gpu_layers,omitempty" jsonschema:"description=GPU layers passed to llama.cpp when launching locally,example=99"`
+	Threads            int               `json:"threads,omitempty" jsonschema:"description=CPU thread count passed to llama.cpp when launching locally"`
+	Parallel           int               `json:"parallel,omitempty" jsonschema:"description=Parallel slot count passed to llama.cpp when launching locally"`
+	FlashAttention     *bool             `json:"flash_attention,omitempty" jsonschema:"description=Enable flash attention when launching llama.cpp"`
+	NoMMap             *bool             `json:"no_mmap,omitempty" jsonschema:"description=Disable mmap when launching llama.cpp"`
+}
+
+type DeveloperPromptPoints struct {
+	Planning     int `json:"planning,omitempty" jsonschema:"description=Bias toward explicit planning and decomposition,minimum=0,maximum=5,default=3"`
+	Tools        int `json:"tools,omitempty" jsonschema:"description=Bias toward tool usage and code inspection,minimum=0,maximum=5,default=4"`
+	Verification int `json:"verification,omitempty" jsonschema:"description=Bias toward testing and proof before claiming success,minimum=0,maximum=5,default=4"`
+	Aesthetics   int `json:"aesthetics,omitempty" jsonschema:"description=Bias toward polish and UX/detail quality,minimum=0,maximum=5,default=2"`
+	Speed        int `json:"speed,omitempty" jsonschema:"description=Bias toward momentum and minimal chatter,minimum=0,maximum=5,default=3"`
+}
+
+type DeveloperPromptOptions struct {
+	Preset       string                `json:"preset,omitempty" jsonschema:"description=Named developer prompt preset for the coder agent,example=shipwright"`
+	PresetPrompt string                `json:"preset_prompt,omitempty" jsonschema:"description=Resolved built-in instructions for the active developer preset"`
+	Custom       string                `json:"custom,omitempty" jsonschema:"description=Additional custom developer instructions appended to the coder prompt"`
+	Points       DeveloperPromptPoints `json:"points,omitempty" jsonschema:"description=Point-budget profile that shapes the coder agent behavior"`
 }
 
 // Completions defines options for the completions UI.
@@ -241,7 +295,7 @@ const (
 type Attribution struct {
 	TrailerStyle  TrailerStyle `json:"trailer_style,omitempty" jsonschema:"description=Style of attribution trailer to add to commits,enum=none,enum=co-authored-by,enum=assisted-by,default=assisted-by"`
 	CoAuthoredBy  *bool        `json:"co_authored_by,omitempty" jsonschema:"description=Deprecated: use trailer_style instead"`
-	GeneratedWith bool         `json:"generated_with,omitempty" jsonschema:"description=Add Generated with Crush line to commit messages and issues and PRs,default=true"`
+	GeneratedWith bool         `json:"generated_with,omitempty" jsonschema:"description=Add Generated with SALAMEY line to commit messages and issues and PRs,default=true"`
 }
 
 // JSONSchemaExtend marks the co_authored_by field as deprecated in the schema.
@@ -254,21 +308,23 @@ func (Attribution) JSONSchemaExtend(schema *jsonschema.Schema) {
 }
 
 type Options struct {
-	ContextPaths              []string     `json:"context_paths,omitempty" jsonschema:"description=Paths to files containing context information for the AI,example=.cursorrules,example=CRUSH.md"`
-	SkillsPaths               []string     `json:"skills_paths,omitempty" jsonschema:"description=Paths to directories containing Agent Skills (folders with SKILL.md files),example=~/.config/crush/skills,example=./skills"`
-	TUI                       *TUIOptions  `json:"tui,omitempty" jsonschema:"description=Terminal user interface options"`
-	Debug                     bool         `json:"debug,omitempty" jsonschema:"description=Enable debug logging,default=false"`
-	DebugLSP                  bool         `json:"debug_lsp,omitempty" jsonschema:"description=Enable debug logging for LSP servers,default=false"`
-	DisableAutoSummarize      bool         `json:"disable_auto_summarize,omitempty" jsonschema:"description=Disable automatic conversation summarization,default=false"`
-	DataDirectory             string       `json:"data_directory,omitempty" jsonschema:"description=Directory for storing application data (relative to working directory),default=.salamey,example=.salamey"` // Relative to the cwd
-	DisabledTools             []string     `json:"disabled_tools,omitempty" jsonschema:"description=List of built-in tools to disable and hide from the agent,example=bash,example=sourcegraph"`
-	DisableProviderAutoUpdate bool         `json:"disable_provider_auto_update,omitempty" jsonschema:"description=Disable providers auto-update,default=false"`
-	DisableDefaultProviders   bool         `json:"disable_default_providers,omitempty" jsonschema:"description=Ignore all default/embedded providers. When enabled, providers must be fully specified in the config file with base_url, models, and api_key - no merging with defaults occurs,default=false"`
-	Attribution               *Attribution `json:"attribution,omitempty" jsonschema:"description=Attribution settings for generated content"`
-	DisableMetrics            bool         `json:"disable_metrics,omitempty" jsonschema:"description=Disable sending metrics,default=false"`
-	InitializeAs              string       `json:"initialize_as,omitempty" jsonschema:"description=Name of the context file to create/update during project initialization,default=AGENTS.md,example=AGENTS.md,example=CRUSH.md,example=CLAUDE.md,example=docs/LLMs.md"`
-	AutoLSP                   *bool        `json:"auto_lsp,omitempty" jsonschema:"description=Automatically setup LSPs based on root markers,default=true"`
-	Progress                  *bool        `json:"progress,omitempty" jsonschema:"description=Show indeterminate progress updates during long operations,default=true"`
+	ContextPaths              []string                `json:"context_paths,omitempty" jsonschema:"description=Paths to files containing context information for the AI,example=.cursorrules,example=CRUSH.md"`
+	SkillsPaths               []string                `json:"skills_paths,omitempty" jsonschema:"description=Paths to directories containing Agent Skills (folders with SKILL.md files),example=~/.config/crush/skills,example=./skills"`
+	TUI                       *TUIOptions             `json:"tui,omitempty" jsonschema:"description=Terminal user interface options"`
+	LlamaCPP                  *LlamaCPPOptions        `json:"llama_cpp,omitempty" jsonschema:"description=Local llama.cpp runtime options for direct GGUF usage"`
+	DeveloperPrompt           *DeveloperPromptOptions `json:"developer_prompt,omitempty" jsonschema:"description=Developer prompt presets and point-budget controls for the coding agent"`
+	Debug                     bool                    `json:"debug,omitempty" jsonschema:"description=Enable debug logging,default=false"`
+	DebugLSP                  bool                    `json:"debug_lsp,omitempty" jsonschema:"description=Enable debug logging for LSP servers,default=false"`
+	DisableAutoSummarize      bool                    `json:"disable_auto_summarize,omitempty" jsonschema:"description=Disable automatic conversation summarization,default=false"`
+	DataDirectory             string                  `json:"data_directory,omitempty" jsonschema:"description=Directory for storing application data (relative to working directory),default=.salamey,example=.salamey"` // Relative to the cwd
+	DisabledTools             []string                `json:"disabled_tools,omitempty" jsonschema:"description=List of built-in tools to disable and hide from the agent,example=bash,example=sourcegraph"`
+	DisableProviderAutoUpdate bool                    `json:"disable_provider_auto_update,omitempty" jsonschema:"description=Disable providers auto-update,default=false"`
+	DisableDefaultProviders   bool                    `json:"disable_default_providers,omitempty" jsonschema:"description=Ignore all default/embedded providers. When enabled, providers must be fully specified in the config file with base_url, models, and api_key - no merging with defaults occurs,default=false"`
+	Attribution               *Attribution            `json:"attribution,omitempty" jsonschema:"description=Attribution settings for generated content"`
+	DisableMetrics            bool                    `json:"disable_metrics,omitempty" jsonschema:"description=Disable sending metrics,default=false"`
+	InitializeAs              string                  `json:"initialize_as,omitempty" jsonschema:"description=Name of the context file to create/update during project initialization,default=AGENTS.md,example=AGENTS.md,example=CRUSH.md,example=CLAUDE.md,example=docs/LLMs.md"`
+	AutoLSP                   *bool                   `json:"auto_lsp,omitempty" jsonschema:"description=Automatically setup LSPs based on root markers,default=true"`
+	Progress                  *bool                   `json:"progress,omitempty" jsonschema:"description=Show indeterminate progress updates during long operations,default=true"`
 }
 
 type MCPs map[string]MCPConfig
@@ -480,11 +536,23 @@ func (c *Config) SmallModel() *catwalk.Model {
 }
 
 func (c *Config) SetCompactMode(enabled bool) error {
+	c.ensureTUIOptions().CompactMode = enabled
+	return c.SetConfigField("options.tui.compact_mode", enabled)
+}
+
+func (c *Config) SetLayoutMode(mode string) error {
+	c.ensureTUIOptions().LayoutMode = mode
+	return c.SetConfigField("options.tui.layout_mode", mode)
+}
+
+func (c *Config) ensureTUIOptions() *TUIOptions {
 	if c.Options == nil {
 		c.Options = &Options{}
 	}
-	c.Options.TUI.CompactMode = enabled
-	return c.SetConfigField("options.tui.compact_mode", enabled)
+	if c.Options.TUI == nil {
+		c.Options.TUI = &TUIOptions{}
+	}
+	return c.Options.TUI
 }
 
 func (c *Config) Resolve(key string) (string, error) {
@@ -495,6 +563,7 @@ func (c *Config) Resolve(key string) (string, error) {
 }
 
 func (c *Config) UpdatePreferredModel(modelType SelectedModelType, model SelectedModel) error {
+	model = MaybeOptimizeLocalModelSelection(c, modelType, model)
 	c.Models[modelType] = model
 	if err := c.SetConfigField(fmt.Sprintf("models.%s", modelType), model); err != nil {
 		return fmt.Errorf("failed to update preferred model: %w", err)
@@ -506,7 +575,7 @@ func (c *Config) UpdatePreferredModel(modelType SelectedModelType, model Selecte
 }
 
 func (c *Config) HasConfigField(key string) bool {
-	data, err := os.ReadFile(c.dataConfigDir)
+	data, err := os.ReadFile(c.configWritePath())
 	if err != nil {
 		return false
 	}
@@ -514,9 +583,21 @@ func (c *Config) HasConfigField(key string) bool {
 }
 
 func (c *Config) SetConfigField(key string, value any) error {
-	data, err := os.ReadFile(c.dataConfigDir)
+	path := c.configWritePath()
+	data, err := os.ReadFile(path)
+	if err == nil {
+		// Respect the file's declared permissions even when running as root.
+		if info, statErr := os.Stat(path); statErr == nil &&
+			info.Mode().Perm()&0o444 == 0 {
+			err = os.ErrPermission
+		}
+	}
 	if err != nil {
 		if os.IsNotExist(err) {
+			data = []byte("{}")
+		} else if os.IsPermission(err) && path != c.projectDataConfigPath() {
+			path = c.projectDataConfigPath()
+			c.dataConfigDir = path
 			data = []byte("{}")
 		} else {
 			return fmt.Errorf("failed to read config file: %w", err)
@@ -527,32 +608,77 @@ func (c *Config) SetConfigField(key string, value any) error {
 	if err != nil {
 		return fmt.Errorf("failed to set config field %s: %w", key, err)
 	}
-	if err := os.MkdirAll(filepath.Dir(c.dataConfigDir), 0o755); err != nil {
-		return fmt.Errorf("failed to create config directory %q: %w", c.dataConfigDir, err)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("failed to create config directory %q: %w", path, err)
 	}
-	if err := os.WriteFile(c.dataConfigDir, []byte(newValue), 0o600); err != nil {
-		return fmt.Errorf("failed to write config file: %w", err)
+	writeErr := error(nil)
+	if info, statErr := os.Stat(path); statErr == nil &&
+		info.Mode().Perm()&0o222 == 0 {
+		writeErr = os.ErrPermission
+	} else {
+		writeErr = os.WriteFile(path, []byte(newValue), 0o600)
 	}
+	if writeErr != nil {
+		if os.IsPermission(writeErr) && path != c.projectDataConfigPath() {
+			path = c.projectDataConfigPath()
+			c.dataConfigDir = path
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				return fmt.Errorf("failed to create fallback config directory %q: %w", path, err)
+			}
+			if err := os.WriteFile(path, []byte(newValue), 0o600); err != nil {
+				return fmt.Errorf("failed to write fallback config file: %w", err)
+			}
+			return nil
+		}
+		return fmt.Errorf("failed to write config file: %w", writeErr)
+	}
+	c.dataConfigDir = path
 	return nil
 }
 
 func (c *Config) RemoveConfigField(key string) error {
-	data, err := os.ReadFile(c.dataConfigDir)
+	path := c.configWritePath()
+	data, err := os.ReadFile(path)
 	if err != nil {
-		return fmt.Errorf("failed to read config file: %w", err)
+		if os.IsPermission(err) && path != c.projectDataConfigPath() {
+			path = c.projectDataConfigPath()
+			c.dataConfigDir = path
+			data = []byte("{}")
+		} else {
+			return fmt.Errorf("failed to read config file: %w", err)
+		}
 	}
 
 	newValue, err := sjson.Delete(string(data), key)
 	if err != nil {
 		return fmt.Errorf("failed to delete config field %s: %w", key, err)
 	}
-	if err := os.MkdirAll(filepath.Dir(c.dataConfigDir), 0o755); err != nil {
-		return fmt.Errorf("failed to create config directory %q: %w", c.dataConfigDir, err)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("failed to create config directory %q: %w", path, err)
 	}
-	if err := os.WriteFile(c.dataConfigDir, []byte(newValue), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(newValue), 0o600); err != nil {
 		return fmt.Errorf("failed to write config file: %w", err)
 	}
+	c.dataConfigDir = path
 	return nil
+}
+
+func (c *Config) configWritePath() string {
+	if c.dataConfigDir != "" {
+		return c.dataConfigDir
+	}
+	return c.projectDataConfigPath()
+}
+
+func (c *Config) projectDataConfigPath() string {
+	dir := ""
+	if c.Options != nil {
+		dir = c.Options.DataDirectory
+	}
+	if dir == "" {
+		dir = filepath.Join(c.workingDir, RuntimeDataDirectoryName())
+	}
+	return filepath.Join(dir, configFileName(RuntimeAppName()))
 }
 
 // RefreshOAuthToken refreshes the OAuth token for the given provider.
@@ -663,6 +789,51 @@ func (c *Config) SetProviderAPIKey(providerID string, apiKey any) error {
 	// Store the updated provider config
 	c.Providers.Set(providerID, providerConfig)
 	return nil
+}
+
+func (c *Config) EnsureProvider(provider catwalk.Provider) error {
+	providerID := string(provider.ID)
+	if providerID == "" {
+		return fmt.Errorf("provider ID is required")
+	}
+
+	providerConfig, exists := c.Providers.Get(providerID)
+	if !exists {
+		providerConfig = ProviderConfig{
+			ID:           providerID,
+			Name:         cmp.Or(provider.Name, providerID),
+			BaseURL:      provider.APIEndpoint,
+			Type:         provider.Type,
+			Disable:      false,
+			ExtraHeaders: make(map[string]string),
+			ExtraParams:  make(map[string]string),
+			Models:       slices.Clone(provider.Models),
+		}
+	} else {
+		providerConfig.ID = cmp.Or(providerConfig.ID, providerID)
+		providerConfig.Name = cmp.Or(providerConfig.Name, provider.Name, providerID)
+		providerConfig.BaseURL = cmp.Or(providerConfig.BaseURL, provider.APIEndpoint)
+		providerConfig.Type = cmp.Or(providerConfig.Type, provider.Type, catwalk.TypeOpenAICompat)
+		if providerConfig.ExtraHeaders == nil {
+			providerConfig.ExtraHeaders = make(map[string]string)
+		}
+		if providerConfig.ExtraParams == nil {
+			providerConfig.ExtraParams = make(map[string]string)
+		}
+		if len(providerConfig.Models) == 0 {
+			providerConfig.Models = slices.Clone(provider.Models)
+		}
+	}
+
+	if providerConfig.BaseURL == "" {
+		return fmt.Errorf("provider %s is missing an API endpoint", providerID)
+	}
+	if len(providerConfig.Models) == 0 {
+		return fmt.Errorf("provider %s has no models configured", providerID)
+	}
+
+	c.Providers.Set(providerID, providerConfig)
+	return c.SetConfigField(fmt.Sprintf("providers.%s", providerID), providerConfig)
 }
 
 const maxRecentModelsPerType = 5

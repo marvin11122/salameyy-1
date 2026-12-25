@@ -43,8 +43,11 @@ Thumbs.db
 .env.local
 
 **/.crush/**
+**/.salamey/**
 
 /crush
+/salamey.json
+/logs/
 /tmp/
 
 manpages/

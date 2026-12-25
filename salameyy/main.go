@@ -6,8 +6,8 @@ import (
 	_ "net/http/pprof"
 	"os"
 
-	"github.com/salamey/salamey/internal/cmd"
 	_ "github.com/joho/godotenv/autoload"
+	"github.com/wiesnermarven-hue/salameyy/internal/cmd"
 )
 
 func main() {

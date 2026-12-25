@@ -10,13 +10,13 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/salamey/salamey/internal/agent/tools"
 	"github.com/salamey/salamey/internal/fsext"
 	"github.com/salamey/salamey/internal/permission"
 	"github.com/salamey/salamey/internal/stringext"
 	"github.com/salamey/salamey/internal/ui/common"
 	"github.com/salamey/salamey/internal/ui/styles"
-	uv "github.com/charmbracelet/ultraviolet"
 )
 
 // PermissionsID is the identifier for the permissions dialog.

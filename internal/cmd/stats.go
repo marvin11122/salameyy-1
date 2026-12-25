@@ -14,10 +14,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pkg/browser"
 	"github.com/salamey/salamey/internal/config"
 	"github.com/salamey/salamey/internal/db"
 	"github.com/salamey/salamey/internal/event"
-	"github.com/pkg/browser"
 	"github.com/spf13/cobra"
 )
 

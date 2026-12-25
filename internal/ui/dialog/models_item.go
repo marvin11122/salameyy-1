@@ -1,21 +1,27 @@
 package dialog
 
 import (
+	"fmt"
+	"strings"
+
 	"charm.land/catwalk/pkg/catwalk"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/sahilm/fuzzy"
 	"github.com/salamey/salamey/internal/config"
 	"github.com/salamey/salamey/internal/ui/common"
 	"github.com/salamey/salamey/internal/ui/styles"
-	"github.com/charmbracelet/x/ansi"
-	"github.com/sahilm/fuzzy"
 )
 
 // ModelGroup represents a group of model items.
 type ModelGroup struct {
-	Title      string
-	Items      []*ModelItem
-	configured bool
-	t          *styles.Styles
+	ProviderID   string
+	Title        string
+	Items        []*ModelItem
+	PreviewLimit int
+	HiddenCount  int
+	configured   bool
+	t            *styles.Styles
 }
 
 // NewModelGroup creates a new ModelGroup.
@@ -35,12 +41,19 @@ func (m *ModelGroup) AppendItems(items ...*ModelItem) {
 
 // Render implements [list.Item].
 func (m *ModelGroup) Render(width int) string {
-	var configured string
-	if m.configured {
-		configuredIcon := m.t.ToolCallSuccess.Render()
-		configuredText := m.t.Subtle.Render("Configured")
-		configured = configuredIcon + " " + configuredText
+	totalCount := len(m.Items)
+	visibleCount := totalCount - m.HiddenCount
+	if visibleCount < 0 {
+		visibleCount = totalCount
 	}
+	metaParts := []string{m.t.Subtle.Render(fmt.Sprintf("%d/%d", visibleCount, totalCount))}
+	if m.configured {
+		metaParts = append([]string{m.t.ToolCallSuccess.Render("Configured")}, metaParts...)
+	}
+	if m.HiddenCount > 0 {
+		metaParts = append(metaParts, m.t.HalfMuted.Render("+"+fmt.Sprintf("%d hidden", m.HiddenCount)))
+	}
+	configured := strings.Join(metaParts, " • ")
 
 	title := " " + m.Title + " "
 	title = ansi.Truncate(title, max(0, width-lipgloss.Width(configured)-1), "…")
@@ -59,6 +72,8 @@ type ModelItem struct {
 	m            fuzzy.Match
 	focused      bool
 	showProvider bool
+	filterText   string
+	providerID   string
 }
 
 // SelectedModel returns this model item as a [config.SelectedModel] instance.
@@ -80,6 +95,7 @@ var _ ListItem = &ModelItem{}
 
 // NewModelItem creates a new ModelItem.
 func NewModelItem(t *styles.Styles, prov catwalk.Provider, model catwalk.Model, typ ModelType, showProvider bool) *ModelItem {
+	filterText := strings.TrimSpace(strings.Join([]string{model.Name, model.ID, string(prov.ID), prov.Name}, " "))
 	return &ModelItem{
 		prov:         prov,
 		model:        model,
@@ -87,12 +103,17 @@ func NewModelItem(t *styles.Styles, prov catwalk.Provider, model catwalk.Model, 
 		t:            t,
 		cache:        make(map[int]string),
 		showProvider: showProvider,
+		filterText:   filterText,
+		providerID:   string(prov.ID),
 	}
 }
 
 // Filter implements ListItem.
 func (m *ModelItem) Filter() string {
-	return m.model.Name
+	if m.filterText == "" {
+		m.filterText = strings.TrimSpace(strings.Join([]string{m.model.Name, m.model.ID, string(m.prov.ID), m.prov.Name}, " "))
+	}
+	return m.filterText
 }
 
 // ID implements ListItem.
@@ -102,17 +123,15 @@ func (m *ModelItem) ID() string {
 
 // Render implements ListItem.
 func (m *ModelItem) Render(width int) string {
-	var providerInfo string
-	if m.showProvider {
-		providerInfo = string(m.prov.Name)
-	}
+	providerInfo := m.infoLabel()
+	title := m.titleLabel()
 	styles := ListItemStyles{
 		ItemBlurred:     m.t.Dialog.NormalItem,
 		ItemFocused:     m.t.Dialog.SelectedItem,
 		InfoTextBlurred: m.t.Base,
 		InfoTextFocused: m.t.Base,
 	}
-	return renderItem(styles, m.model.Name, providerInfo, m.focused, width, m.cache, &m.m)
+	return renderItem(styles, title, providerInfo, m.focused, width, m.cache, &m.m)
 }
 
 // SetFocused implements ListItem.
@@ -127,4 +146,23 @@ func (m *ModelItem) SetFocused(focused bool) {
 func (m *ModelItem) SetMatch(fm fuzzy.Match) {
 	m.cache = nil
 	m.m = fm
+}
+
+func (m *ModelItem) titleLabel() string {
+	if strings.TrimSpace(m.model.Name) != "" {
+		return m.model.Name
+	}
+	return m.model.ID
+}
+
+func (m *ModelItem) infoLabel() string {
+	var parts []string
+	if m.showProvider {
+		parts = append(parts, string(m.prov.ID))
+	}
+	title := m.titleLabel()
+	if m.model.ID != "" && m.model.ID != title {
+		parts = append(parts, m.model.ID)
+	}
+	return strings.Join(parts, "  ")
 }

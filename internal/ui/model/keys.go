@@ -57,13 +57,17 @@ type KeyMap struct {
 	}
 
 	// Global key maps
-	Quit     key.Binding
-	Help     key.Binding
-	Commands key.Binding
-	Models   key.Binding
-	Suspend  key.Binding
-	Sessions key.Binding
-	Tab      key.Binding
+	Quit        key.Binding
+	Help        key.Binding
+	Commands    key.Binding
+	Settings    key.Binding
+	Sampling    key.Binding
+	PromptForge key.Binding
+	GGUFLoader  key.Binding
+	Models      key.Binding
+	Suspend     key.Binding
+	Sessions    key.Binding
+	Tab         key.Binding
 }
 
 func DefaultKeyMap() KeyMap {
@@ -79,6 +83,22 @@ func DefaultKeyMap() KeyMap {
 		Commands: key.NewBinding(
 			key.WithKeys("ctrl+p"),
 			key.WithHelp("ctrl+p", "commands"),
+		),
+		Settings: key.NewBinding(
+			key.WithKeys("ctrl+,", "f2"),
+			key.WithHelp("f2", "settings"),
+		),
+		Sampling: key.NewBinding(
+			key.WithKeys("f3"),
+			key.WithHelp("f3", "sampling"),
+		),
+		PromptForge: key.NewBinding(
+			key.WithKeys("f4"),
+			key.WithHelp("f4", "prompt"),
+		),
+		GGUFLoader: key.NewBinding(
+			key.WithKeys("f5"),
+			key.WithHelp("f5", "gguf"),
 		),
 		Models: key.NewBinding(
 			key.WithKeys("ctrl+m", "ctrl+l"),

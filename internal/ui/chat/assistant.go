@@ -6,11 +6,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/salamey/salamey/internal/message"
 	"github.com/salamey/salamey/internal/ui/anim"
 	"github.com/salamey/salamey/internal/ui/common"
 	"github.com/salamey/salamey/internal/ui/styles"
-	"github.com/charmbracelet/x/ansi"
 )
 
 // assistantMessageTruncateFormat is the text shown when an assistant message is
@@ -188,7 +188,7 @@ func (a *AssistantMessageItem) renderThinking(thinking string, width int) string
 	if !a.message.IsThinking() || len(a.message.ToolCalls()) > 0 {
 		duration := a.message.ThinkingDuration()
 		if duration.String() != "0s" {
-			footer = a.sty.Chat.Message.ThinkingFooterTitle.Render("Thought for ") +
+			footer = a.sty.Chat.Message.ThinkingFooterTitle.Render("Forged in ") +
 				a.sty.Chat.Message.ThinkingFooterDuration.Render(duration.String())
 		}
 	}
@@ -212,7 +212,7 @@ func (a *AssistantMessageItem) renderMarkdown(content string, width int) string 
 
 func (a *AssistantMessageItem) renderSpinning() string {
 	if a.message.IsThinking() {
-		a.anim.SetLabel("Thinking")
+		a.anim.SetLabel("Forging")
 	} else if a.message.IsSummaryMessage {
 		a.anim.SetLabel("Summarizing")
 	}

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/charmbracelet/crush/internal/config/config",
+  "$id": "https://github.com/salamey/salamey/internal/config/config",
   "$ref": "#/$defs/Config",
   "$defs": {
     "Attribution": {
@@ -22,7 +22,7 @@
         },
         "generated_with": {
           "type": "boolean",
-          "description": "Add Generated with Crush line to commit messages and issues and PRs",
+          "description": "Add Generated with SALAMEY line to commit messages and issues and PRs",
           "default": true
         }
       },
@@ -396,9 +396,9 @@
         "data_directory": {
           "type": "string",
           "description": "Directory for storing application data (relative to working directory)",
-          "default": ".crush",
+          "default": ".salamey",
           "examples": [
-            ".crush"
+            ".salamey"
           ]
         },
         "disabled_tools": {
@@ -556,6 +556,106 @@
       "additionalProperties": false,
       "type": "object"
     },
+    "SamplingOptions": {
+      "properties": {
+        "preset": {
+          "type": "string",
+          "description": "Named SALAMEY sampling preset",
+          "examples": [
+            "focused-82"
+          ]
+        },
+        "verbosity": {
+          "type": "string",
+          "enum": [
+            "terse",
+            "balanced",
+            "maximal"
+          ],
+          "description": "Output verbosity preset"
+        },
+        "seed": {
+          "type": "integer",
+          "description": "Deterministic sampling seed when supported"
+        },
+        "min_p": {
+          "type": "number",
+          "maximum": 1,
+          "minimum": 0,
+          "description": "Min-p sampling threshold when supported"
+        },
+        "top_a": {
+          "type": "number",
+          "maximum": 1,
+          "minimum": 0,
+          "description": "Top-a sampling threshold when supported"
+        },
+        "repeat_penalty": {
+          "type": "number",
+          "maximum": 2,
+          "minimum": 1,
+          "description": "Repeat penalty when supported"
+        },
+        "parallel_tool_calls": {
+          "type": "boolean",
+          "description": "Allow parallel tool calls when supported"
+        },
+        "budget_tokens": {
+          "type": "integer",
+          "description": "Internal SALAMEY token budget target for long reasoning/tool loops"
+        },
+        "response_style": {
+          "type": "string",
+          "enum": [
+            "precise",
+            "exploratory",
+            "cinematic",
+            "architectural"
+          ],
+          "description": "Preferred response style"
+        },
+        "self_reflect": {
+          "type": "boolean",
+          "description": "Run a self-critique pass before returning"
+        },
+        "tool_loop": {
+          "type": "boolean",
+          "description": "Bias toward additional tool passes before finalizing"
+        },
+        "memory_lanes": {
+          "type": "boolean",
+          "description": "Enable richer internal memory lane prompting"
+        },
+        "live_diff": {
+          "type": "boolean",
+          "description": "Prefer diff-shaped responses and patch planning"
+        },
+        "provider_fallback": {
+          "type": "boolean",
+          "description": "Allow provider fallback plans"
+        },
+        "speculative_patch": {
+          "type": "boolean",
+          "description": "Enable speculative patch planning mode"
+        },
+        "vector_hints": {
+          "type": "boolean",
+          "description": "Bias toward retrieval/vector hint prompts"
+        },
+        "physics_face": {
+          "type": "boolean",
+          "description": "Enable animated face/physics UI bias for local persona layers"
+        },
+        "swarm_budget": {
+          "type": "integer",
+          "maximum": 12,
+          "minimum": 0,
+          "description": "Preferred subagent swarm budget"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
     "SelectedModel": {
       "properties": {
         "model": {
@@ -584,6 +684,13 @@
         "think": {
           "type": "boolean",
           "description": "Enable thinking mode for Anthropic models that support reasoning"
+        },
+        "sampling_preset": {
+          "type": "string",
+          "description": "Named SALAMEY sampling preset applied to this model",
+          "examples": [
+            "focused-82"
+          ]
         },
         "max_tokens": {
           "type": "integer",
@@ -626,6 +733,10 @@
         "provider_options": {
           "type": "object",
           "description": "Additional provider-specific options for the model"
+        },
+        "sampling": {
+          "$ref": "#/$defs/SamplingOptions",
+          "description": "Advanced SALAMEY sampling and orchestration controls"
         }
       },
       "additionalProperties": false,
@@ -649,6 +760,88 @@
             "split"
           ],
           "description": "Diff mode for the TUI interface"
+        },
+        "theme": {
+          "type": "string",
+          "description": "Visual theme for the TUI interface",
+          "examples": [
+            "salamey-bloom"
+          ]
+        },
+        "animation_speed": {
+          "type": "string",
+          "enum": [
+            "off",
+            "slow",
+            "medium",
+            "fast"
+          ],
+          "description": "Animation speed for UI elements",
+          "default": "medium"
+        },
+        "ui_density": {
+          "type": "string",
+          "enum": [
+            "compact",
+            "comfortable",
+            "spacious"
+          ],
+          "description": "UI density level",
+          "default": "comfortable"
+        },
+        "show_sidebar": {
+          "type": "boolean",
+          "description": "Show or hide the sidebar",
+          "default": true
+        },
+        "show_timestamps": {
+          "type": "boolean",
+          "description": "Show timestamps on messages",
+          "default": false
+        },
+        "show_keyhints": {
+          "type": "boolean",
+          "description": "Show keyboard shortcuts in help",
+          "default": true
+        },
+        "show_mcp_diagnostics": {
+          "type": "boolean",
+          "description": "Show extended MCP diagnostics in the sidebar",
+          "default": false
+        },
+        "markdown_style": {
+          "type": "string",
+          "enum": [
+            "compact",
+            "detailed",
+            "plain"
+          ],
+          "description": "Markdown rendering style",
+          "default": "detailed"
+        },
+        "code_theme": {
+          "type": "string",
+          "description": "Code syntax highlighting theme",
+          "examples": [
+            "monokai",
+            "dracula",
+            "github-dark"
+          ]
+        },
+        "cursor_style": {
+          "type": "string",
+          "enum": [
+            "block",
+            "underline",
+            "beam"
+          ],
+          "description": "Cursor shape",
+          "default": "block"
+        },
+        "scrollback_lines": {
+          "type": "integer",
+          "description": "Number of scrollback lines to keep",
+          "default": 10000
         },
         "completions": {
           "$ref": "#/$defs/Completions",

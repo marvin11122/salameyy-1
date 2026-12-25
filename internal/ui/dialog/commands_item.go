@@ -3,9 +3,9 @@ package dialog
 import (
 	"strings"
 
-	"github.com/salamey/salamey/internal/ui/styles"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sahilm/fuzzy"
+	"github.com/salamey/salamey/internal/ui/styles"
 )
 
 // CommandItemConfig controls how a command item is rendered and filtered.

@@ -3,12 +3,12 @@
 > # Sunsetting Mods
 >
 > On March 9, 2026 we sunset Mods and archive this repository to focus our
-> efforts on [Crush](https://charm.land/crush).
+> efforts on [SALAMEY](https://charm.land/crush).
 >
-> Much of the functionality in Mods can be found in Crush’s non-interactive
-> mode, `crush run`. We plan on continuing to invest into Crush’s
+> Much of the functionality in Mods can be found in SALAMEY’s non-interactive
+> mode, `salamey run`. We plan on continuing to invest into SALAMEY’s
 > non-interactive mode, so if there are features in Mods does that you’d like
-> to see in Crush, [let us know](https://github.com/charmbracelet/crush/discussions).
+> to see in SALAMEY, [let us know](https://github.com/charmbracelet/crush/discussions).
 >
 > Mods will remain be open source and publicly available. If you love this
 > project and would like to maintain a fork, please do.

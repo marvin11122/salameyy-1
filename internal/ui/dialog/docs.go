@@ -1,8 +1,6 @@
 package dialog
 
 import (
-	"strings"
-
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/spinner"
@@ -240,7 +238,7 @@ func newDocsItem(sty *styles.Styles, doc charmdocs.Document, action Action) *Doc
 		title:  doc.Title,
 		path:   doc.Path,
 		action: action,
-		styles: sty,
+		t:      sty,
 	}
 }
 

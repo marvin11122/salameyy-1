@@ -1,6 +1,10 @@
 package charmdocs
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -60,6 +64,55 @@ func TestLoadErrorsWhenDocsDirectoryIsMissing(t *testing.T) {
 	_, err := Load(t.TempDir())
 	require.Error(t, err)
 	require.ErrorContains(t, err, "could not find docs/charm")
+}
+
+func TestLoadRemoteFetchesMarkdownCatalog(t *testing.T) {
+	t.Parallel()
+
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/index":
+			if err := json.NewEncoder(w).Encode([]remoteEntry{
+				{Name: "forge.md", Type: "file", DownloadURL: server.URL + "/forge.md"},
+			}); err != nil {
+				t.Errorf("encode remote index: %v", err)
+			}
+		case "/forge.md":
+			if _, err := w.Write([]byte("# Forge\n\nLive docs.")); err != nil {
+				t.Errorf("write remote document: %v", err)
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	catalog, err := LoadRemote(context.Background(), server.URL+"/index")
+	require.NoError(t, err)
+	require.Equal(t, []string{"forge"}, catalog.Slugs())
+	require.Equal(t, "Forge", catalog.Title("forge"))
+	require.Contains(t, catalog.DocsDir(), server.URL)
+	doc, ok := catalog.Document("forge")
+	require.True(t, ok)
+	require.Equal(t, server.URL+"/forge.md", doc.Path)
+}
+
+func TestLoadRemoteReportsHTTPAndContextErrors(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(server.Close)
+
+	_, err := LoadRemote(context.Background(), server.URL)
+	require.Error(t, err)
+	require.ErrorContains(t, err, "fetch remote docs index")
+	require.ErrorContains(t, err, "404")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err = LoadRemote(ctx, server.URL)
+	require.Error(t, err)
 }
 
 func loadTestCatalog(t *testing.T) Catalog {

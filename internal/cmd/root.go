@@ -15,6 +15,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
+	"github.com/charmbracelet/fang"
+	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/exp/charmtone"
+	"github.com/charmbracelet/x/term"
 	"github.com/salamey/salamey/internal/app"
 	"github.com/salamey/salamey/internal/brand"
 	"github.com/salamey/salamey/internal/config"
@@ -24,11 +29,6 @@ import (
 	"github.com/salamey/salamey/internal/ui/common"
 	ui "github.com/salamey/salamey/internal/ui/model"
 	"github.com/salamey/salamey/internal/version"
-	"github.com/charmbracelet/fang"
-	uv "github.com/charmbracelet/ultraviolet"
-	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/exp/charmtone"
-	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 )
 
@@ -48,13 +48,14 @@ func init() {
 		schemaCmd,
 		loginCmd,
 		statsCmd,
+		terminalCmd,
 	)
 }
 
 var rootCmd = &cobra.Command{
 	Use:   brand.CommandName,
 	Short: brand.Tagline,
-	Long:  brand.Tagline,
+	Long:  brand.ProductLine + "\n" + brand.Tagline + "\n" + brand.Motto,
 	Example: `
 # Run in interactive mode
 salamey
@@ -106,27 +107,18 @@ salamey --data-dir /path/to/custom/.salamey
 	},
 }
 
-var heartbit = lipgloss.NewStyle().Foreground(charmtone.Dolly).SetString(`
-    ▄▄▄▄▄▄▄▄    ▄▄▄▄▄▄▄▄
-  ███████████  ███████████
-████████████████████████████
-████████████████████████████
-██████████▀██████▀██████████
-██████████ ██████ ██████████
-▀▀██████▄████▄▄████▄██████▀▀
-  ████████████████████████
-    ████████████████████
-       ▀▀██████████▀▀
-           ▀▀▀▀▀▀
-`)
+var brandBanner = lipgloss.NewStyle().Foreground(charmtone.Zest).SetString(
+	"\n  " + brand.HeaderMark + " " + brand.Wordmark + " " + brand.HeaderMark +
+		"\n  " + brand.Motto + "\n",
+)
 
 // copied from cobra:
 const defaultVersionTemplate = `{{with .DisplayName}}{{printf "%s " .}}{{end}}{{printf "version %s" .Version}}
 `
 
 func Execute() {
-	// NOTE: very hacky: we create a colorprofile writer with STDOUT, then make
-	// it forward to a bytes.Buffer, write the colored heartbit to it, and then
+	// NOTE: Very hacky: We create a colorprofile writer with STDOUT, then make
+	// it forward to a bytes.Buffer, write the colored brand banner to it, and then
 	// finally prepend it in the version template.
 	// Unfortunately cobra doesn't give us a way to set a function to handle
 	// printing the version, and PreRunE runs after the version is already
@@ -136,7 +128,7 @@ func Execute() {
 		var b bytes.Buffer
 		w := colorprofile.NewWriter(os.Stdout, os.Environ())
 		w.Forward = &b
-		_, _ = w.WriteString(heartbit.String())
+		_, _ = w.WriteString(brandBanner.String())
 		rootCmd.SetVersionTemplate(b.String() + "\n" + defaultVersionTemplate)
 	}
 	if err := fang.Execute(

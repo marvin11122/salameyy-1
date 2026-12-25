@@ -1,4 +1,4 @@
-// Package agent is the core orchestration layer for Crush AI agents.
+// Package agent is the core orchestration layer for SALAMEY AI agents.
 //
 // It provides session-based AI agent functionality for managing
 // conversations, tool execution, and message handling. It coordinates
@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"charm.land/catwalk/pkg/catwalk"
 	"charm.land/fantasy"
@@ -31,6 +32,7 @@ import (
 	"charm.land/fantasy/providers/openrouter"
 	"charm.land/fantasy/providers/vercel"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/exp/charmtone"
 	"github.com/salamey/salamey/internal/agent/hyper"
 	"github.com/salamey/salamey/internal/agent/tools"
 	"github.com/salamey/salamey/internal/agent/tools/mcp"
@@ -40,7 +42,6 @@ import (
 	"github.com/salamey/salamey/internal/permission"
 	"github.com/salamey/salamey/internal/session"
 	"github.com/salamey/salamey/internal/stringext"
-	"github.com/charmbracelet/x/exp/charmtone"
 )
 
 const (
@@ -94,6 +95,78 @@ type Model struct {
 	Model      fantasy.LanguageModel
 	CatwalkCfg catwalk.Model
 	ModelCfg   config.SelectedModel
+}
+
+func shouldRequireToolChoice(model Model, prompt string, stepNumber int, tools []fantasy.AgentTool) bool {
+	if len(tools) == 0 {
+		return false
+	}
+	if model.ModelCfg.Provider != string(catwalk.InferenceProvider("llamacpp")) {
+		return false
+	}
+	if stepNumber == 0 {
+		return true
+	}
+	return stepNumber <= 2 && looksLikeCodeTask(prompt)
+}
+
+func looksLikeCodeTask(prompt string) bool {
+	prompt = strings.ToLower(strings.TrimSpace(prompt))
+	if prompt == "" {
+		return false
+	}
+
+	keywords := []string{
+		"file", "files", "code", "function", "method", "class", "struct", "bug", "fix", "edit", "patch",
+		"refactor", "implement", "build", "compile", "test", "failing", "error", "stacktrace", "traceback",
+		"repo", "repository", "module", "package", "import", "export", "frontend", "backend", "api",
+		"ui", "tui", "layout", "theme", "config", "json", "yaml", "toml", "go", "rust", "python",
+		"typescript", "javascript", "css", "html", "sql", "gguf", "llama.cpp",
+	}
+	for _, keyword := range keywords {
+		if strings.Contains(prompt, keyword) {
+			return true
+		}
+	}
+
+	for _, token := range strings.FieldsFunc(prompt, func(r rune) bool {
+		return unicode.IsSpace(r) || strings.ContainsRune(",;:()[]{}<>\"'`", r)
+	}) {
+		if strings.Contains(token, "/") || strings.Contains(token, ".") {
+			ext := strings.TrimPrefix(strings.ToLower(token[strings.LastIndex(token, "."):]), ".")
+			switch ext {
+			case "go", "rs", "py", "ts", "tsx", "js", "jsx", "json", "yaml", "yml", "toml", "md", "css", "html", "sql", "sh":
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func applySystemPromptPrefix(messages []fantasy.Message, prefix string) []fantasy.Message {
+	prefix = strings.TrimSpace(prefix)
+	if prefix == "" {
+		return messages
+	}
+	if len(messages) == 0 {
+		return []fantasy.Message{fantasy.NewSystemMessage(prefix)}
+	}
+	if messages[0].Role != fantasy.MessageRoleSystem {
+		return append([]fantasy.Message{fantasy.NewSystemMessage(prefix)}, messages...)
+	}
+
+	for i, part := range messages[0].Content {
+		textPart, ok := fantasy.AsMessagePart[fantasy.TextPart](part)
+		if !ok {
+			continue
+		}
+		textPart.Text = prefix + "\n\n" + textPart.Text
+		messages[0].Content[i] = textPart
+		return messages
+	}
+
+	messages[0].Content = append([]fantasy.MessagePart{fantasy.TextPart{Text: prefix}}, messages[0].Content...)
+	return messages
 }
 
 type sessionAgent struct {
@@ -255,6 +328,10 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (*fantasy
 			for i := range prepared.Messages {
 				prepared.Messages[i].ProviderOptions = nil
 			}
+			if shouldRequireToolChoice(largeModel, call.Prompt, options.StepNumber, agentTools) {
+				toolChoice := fantasy.ToolChoiceRequired
+				prepared.ToolChoice = &toolChoice
+			}
 
 			queuedCalls, _ := a.messageQueue.Get(call.SessionID)
 			a.messageQueue.Del(call.SessionID)
@@ -284,9 +361,7 @@ func (a *sessionAgent) Run(ctx context.Context, call SessionAgentCall) (*fantasy
 				}
 			}
 
-			if promptPrefix != "" {
-				prepared.Messages = append([]fantasy.Message{fantasy.NewSystemMessage(promptPrefix)}, prepared.Messages...)
-			}
+			prepared.Messages = applySystemPromptPrefix(prepared.Messages, promptPrefix)
 
 			var assistantMsg message.Message
 			assistantMsg, err = a.messages.Create(callContext, call.SessionID, message.CreateMessageParams{
@@ -611,9 +686,7 @@ func (a *sessionAgent) Summarize(ctx context.Context, sessionID string, opts fan
 		ProviderOptions: opts,
 		PrepareStep: func(callContext context.Context, options fantasy.PrepareStepFunctionOptions) (_ context.Context, prepared fantasy.PrepareStepResult, err error) {
 			prepared.Messages = options.Messages
-			if systemPromptPrefix != "" {
-				prepared.Messages = append([]fantasy.Message{fantasy.NewSystemMessage(systemPromptPrefix)}, prepared.Messages...)
-			}
+			prepared.Messages = applySystemPromptPrefix(prepared.Messages, systemPromptPrefix)
 			return callContext, prepared, nil
 		},
 		OnReasoningDelta: func(id string, text string) error {
@@ -794,11 +867,7 @@ func (a *sessionAgent) generateTitle(ctx context.Context, sessionID string, user
 		Prompt: fmt.Sprintf("Generate a concise title for the following content:\n\n%s\n <think>\n\n</think>", userPrompt),
 		PrepareStep: func(callCtx context.Context, opts fantasy.PrepareStepFunctionOptions) (_ context.Context, prepared fantasy.PrepareStepResult, err error) {
 			prepared.Messages = opts.Messages
-			if systemPromptPrefix != "" {
-				prepared.Messages = append([]fantasy.Message{
-					fantasy.NewSystemMessage(systemPromptPrefix),
-				}, prepared.Messages...)
-			}
+			prepared.Messages = applySystemPromptPrefix(prepared.Messages, systemPromptPrefix)
 			return callCtx, prepared, nil
 		},
 	}

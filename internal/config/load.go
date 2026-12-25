@@ -17,14 +17,14 @@ import (
 	"testing"
 
 	"charm.land/catwalk/pkg/catwalk"
+	powernapConfig "github.com/charmbracelet/x/powernap/pkg/config"
+	"github.com/qjebbs/go-jsons"
 	"github.com/salamey/salamey/internal/agent/hyper"
 	"github.com/salamey/salamey/internal/csync"
 	"github.com/salamey/salamey/internal/env"
 	"github.com/salamey/salamey/internal/fsext"
 	"github.com/salamey/salamey/internal/home"
 	"github.com/salamey/salamey/internal/log"
-	powernapConfig "github.com/charmbracelet/x/powernap/pkg/config"
-	"github.com/qjebbs/go-jsons"
 )
 
 const defaultCatwalkURL = "https://catwalk.charm.sh"
@@ -69,8 +69,11 @@ func Load(workingDir, dataDir string, debug bool) (*Config, error) {
 
 	// Load known providers, this loads the config from catwalk
 	providers, err := Providers(cfg)
-	if err != nil {
+	if err != nil && len(providers) == 0 {
 		return nil, err
+	}
+	if err != nil {
+		slog.Warn("Proceeding with partial provider metadata", "error", err)
 	}
 	cfg.knownProviders = providers
 
@@ -80,6 +83,19 @@ func Load(workingDir, dataDir string, debug bool) (*Config, error) {
 	cfg.resolver = valueResolver
 	if err := cfg.configureProviders(env, valueResolver, cfg.knownProviders); err != nil {
 		return nil, fmt.Errorf("failed to configure providers: %w", err)
+	}
+	if !cfg.IsConfigured() {
+		// Retry once so late local runtimes such as llama.cpp can still attach
+		// during startup without forcing the onboarding flow.
+		if providers, dynErr := Providers(cfg); len(providers) > 0 {
+			if dynErr != nil {
+				slog.Warn("Retrying configuration with partial dynamic provider metadata", "error", dynErr)
+			}
+			cfg.knownProviders = providers
+			if err := cfg.configureProviders(env, valueResolver, cfg.knownProviders); err != nil {
+				return nil, fmt.Errorf("failed to configure dynamic providers: %w", err)
+			}
+		}
 	}
 
 	if !cfg.IsConfigured() {
@@ -281,7 +297,7 @@ func (c *Config) configureProviders(env env.Env, resolver VariableResolver, know
 		default:
 			// if the provider api or endpoint are missing we skip them
 			v, err := resolver.ResolveValue(p.APIKey)
-			if v == "" || err != nil {
+			if (v == "" || err != nil) && !ProviderAllowsEmptyAPIKey(prepared) {
 				if configExists {
 					slog.Warn("Skipping provider due to missing API key", "provider", p.ID)
 					c.Providers.Del(string(p.ID))
@@ -357,6 +373,10 @@ func (c *Config) configureProviders(env env.Env, resolver VariableResolver, know
 	return nil
 }
 
+func ProviderAllowsEmptyAPIKey(provider ProviderConfig) bool {
+	return ProviderUsesKeylessLocalAuth(provider.ID, provider.BaseURL)
+}
+
 func (c *Config) setDefaults(workingDir, dataDir string) {
 	c.workingDir = workingDir
 	if c.Options == nil {
@@ -364,6 +384,13 @@ func (c *Config) setDefaults(workingDir, dataDir string) {
 	}
 	if c.Options.TUI == nil {
 		c.Options.TUI = &TUIOptions{}
+	}
+	if c.Options.LlamaCPP == nil {
+		c.Options.LlamaCPP = &LlamaCPPOptions{}
+	}
+	if c.Options.DeveloperPrompt == nil {
+		opts := DefaultDeveloperPromptOptions()
+		c.Options.DeveloperPrompt = &opts
 	}
 	if dataDir != "" {
 		c.Options.DataDirectory = dataDir
@@ -386,8 +413,17 @@ func (c *Config) setDefaults(workingDir, dataDir string) {
 	if c.MCP == nil {
 		c.MCP = make(map[string]MCPConfig)
 	}
+	c.applyDiscoveredMCPDefaults()
 	if c.LSP == nil {
 		c.LSP = make(map[string]LSPConfig)
+	}
+	c.Options.LlamaCPP.Command = cmp.Or(c.Options.LlamaCPP.Command, "llama-server")
+	c.Options.LlamaCPP.Host = cmp.Or(c.Options.LlamaCPP.Host, "127.0.0.1")
+	if c.Options.LlamaCPP.Port == 0 {
+		c.Options.LlamaCPP.Port = 8080
+	}
+	if c.Options.LlamaCPP.HealthcheckTimeout == 0 {
+		c.Options.LlamaCPP.HealthcheckTimeout = 20
 	}
 
 	// Apply defaults to LSP configurations
@@ -479,9 +515,9 @@ func (c *Config) defaultModelSelection(knownProviders []catwalk.Provider) (large
 		return largeModel, smallModel, err
 	}
 
-	// Use the first provider enabled based on the known providers order
-	// if no provider found that is known use the first provider configured
-	for _, p := range knownProviders {
+	// Use the first provider enabled based on a stable priority order, keeping
+	// the local llama.cpp surface first when present.
+	for _, p := range prioritizeLocalKnownProviders(knownProviders) {
 		providerConfig, ok := c.Providers.Get(string(p.ID))
 		if !ok || providerConfig.Disable {
 			continue
@@ -514,7 +550,7 @@ func (c *Config) defaultModelSelection(knownProviders []catwalk.Provider) (large
 
 	enabledProviders := c.EnabledProviders()
 	slices.SortFunc(enabledProviders, func(a, b ProviderConfig) int {
-		return strings.Compare(a.ID, b.ID)
+		return compareDefaultProviderPriority(a.ID, b.ID)
 	})
 
 	if len(enabledProviders) == 0 {
@@ -540,6 +576,39 @@ func (c *Config) defaultModelSelection(knownProviders []catwalk.Provider) (large
 		MaxTokens: defaultSmallModel.DefaultMaxTokens,
 	}
 	return largeModel, smallModel, err
+}
+
+func compareDefaultProviderPriority(a, b string) int {
+	a = strings.TrimSpace(a)
+	b = strings.TrimSpace(b)
+	if a == b {
+		return 0
+	}
+	if a == "llamacpp" {
+		return -1
+	}
+	if b == "llamacpp" {
+		return 1
+	}
+	return strings.Compare(a, b)
+}
+
+func prioritizeLocalKnownProviders(knownProviders []catwalk.Provider) []catwalk.Provider {
+	if len(knownProviders) == 0 {
+		return nil
+	}
+	out := make([]catwalk.Provider, 0, len(knownProviders))
+	for _, provider := range knownProviders {
+		if string(provider.ID) == "llamacpp" {
+			out = append(out, provider)
+		}
+	}
+	for _, provider := range knownProviders {
+		if string(provider.ID) != "llamacpp" {
+			out = append(out, provider)
+		}
+	}
+	return out
 }
 
 func (c *Config) configureSelectedModels(knownProviders []catwalk.Provider) error {
@@ -590,6 +659,15 @@ func (c *Config) configureSelectedModels(knownProviders []catwalk.Provider) erro
 			if largeModelSelected.PresencePenalty != nil {
 				large.PresencePenalty = largeModelSelected.PresencePenalty
 			}
+			if largeModelSelected.SamplingPreset != "" {
+				large.SamplingPreset = largeModelSelected.SamplingPreset
+			}
+			if largeModelSelected.Sampling != nil {
+				large.Sampling = cloneSampling(largeModelSelected.Sampling)
+			}
+			if largeModelSelected.ProviderOptions != nil {
+				large.ProviderOptions = maps.Clone(largeModelSelected.ProviderOptions)
+			}
 		}
 	}
 	smallModelSelected, smallModelConfigured := c.Models[SelectedModelTypeSmall]
@@ -633,9 +711,20 @@ func (c *Config) configureSelectedModels(knownProviders []catwalk.Provider) erro
 			if smallModelSelected.PresencePenalty != nil {
 				small.PresencePenalty = smallModelSelected.PresencePenalty
 			}
+			if smallModelSelected.SamplingPreset != "" {
+				small.SamplingPreset = smallModelSelected.SamplingPreset
+			}
+			if smallModelSelected.Sampling != nil {
+				small.Sampling = cloneSampling(smallModelSelected.Sampling)
+			}
+			if smallModelSelected.ProviderOptions != nil {
+				small.ProviderOptions = maps.Clone(smallModelSelected.ProviderOptions)
+			}
 			small.Think = smallModelSelected.Think
 		}
 	}
+	large = MaybeOptimizeLocalModelSelection(c, SelectedModelTypeLarge, large)
+	small = MaybeOptimizeLocalModelSelection(c, SelectedModelTypeSmall, small)
 	c.Models[SelectedModelTypeLarge] = large
 	c.Models[SelectedModelTypeSmall] = small
 	return nil
@@ -662,7 +751,15 @@ func lookupConfigs(cwd string) []string {
 	// reverse order so last config has more priority
 	slices.Reverse(foundConfigs)
 
-	return append(configPaths, foundConfigs...)
+	configPaths = append(configPaths, foundConfigs...)
+	if dataDir, ok := lookupClosestDataDirectory(cwd); ok {
+		configPaths = append(configPaths,
+			filepath.Join(dataDir, configFileName(RuntimeFallbackAppName())),
+			filepath.Join(dataDir, configFileName(RuntimeAppName())),
+		)
+	}
+
+	return configPaths
 }
 
 func lookupEnv(primary, alias string) (string, bool) {
@@ -758,8 +855,20 @@ func loadFromConfigPaths(configPaths []string) (*Config, error) {
 
 	for _, path := range configPaths {
 		data, err := os.ReadFile(path)
+		if err == nil {
+			// Root can read mode-000 files, but those files are still
+			// unreadable configuration from the application's perspective.
+			if info, statErr := os.Stat(path); statErr == nil &&
+				info.Mode().Perm()&0o444 == 0 {
+				err = os.ErrPermission
+			}
+		}
 		if err != nil {
 			if os.IsNotExist(err) {
+				continue
+			}
+			if os.IsPermission(err) && isGlobalConfigPath(path) {
+				slog.Warn("Skipping unreadable global config file", "path", path)
 				continue
 			}
 			return nil, fmt.Errorf("failed to open config file %s: %w", path, err)
@@ -771,6 +880,11 @@ func loadFromConfigPaths(configPaths []string) (*Config, error) {
 	}
 
 	return loadFromBytes(configs)
+}
+
+func isGlobalConfigPath(path string) bool {
+	globalPaths := append(globalConfigPaths(GlobalConfig()), globalConfigPaths(GlobalConfigData())...)
+	return slices.Contains(globalPaths, path)
 }
 
 func loadFromBytes(configs [][]byte) (*Config, error) {

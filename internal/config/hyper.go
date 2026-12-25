@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"charm.land/catwalk/pkg/catwalk"
-	"github.com/salamey/salamey/internal/agent/hyper"
 	xetag "github.com/charmbracelet/x/etag"
+	"github.com/salamey/salamey/internal/agent/hyper"
 )
 
 type hyperClient interface {

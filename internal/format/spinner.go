@@ -7,8 +7,8 @@ import (
 	"os"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/salamey/salamey/internal/ui/anim"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/salamey/salamey/internal/ui/anim"
 )
 
 // Spinner wraps the bubbles spinner for non-interactive mode

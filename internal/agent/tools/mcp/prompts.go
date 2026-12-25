@@ -5,9 +5,9 @@ import (
 	"iter"
 	"log/slog"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/salamey/salamey/internal/config"
 	"github.com/salamey/salamey/internal/csync"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type Prompt = mcp.Prompt

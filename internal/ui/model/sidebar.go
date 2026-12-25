@@ -5,50 +5,88 @@ import (
 	"fmt"
 
 	"charm.land/lipgloss/v2"
-	"github.com/salamey/salamey/internal/ui/common"
-	"github.com/salamey/salamey/internal/ui/logo"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/ultraviolet/layout"
+	"github.com/salamey/salamey/internal/agent"
+	"github.com/salamey/salamey/internal/config"
+	"github.com/salamey/salamey/internal/session"
+	"github.com/salamey/salamey/internal/ui/common"
+	"github.com/salamey/salamey/internal/ui/logo"
 )
 
 // modelInfo renders the current model information including reasoning
 // settings and context usage/cost for the sidebar.
 func (m *UI) modelInfo(width int) string {
+	cfg := m.com.Config()
 	model := m.selectedLargeModel()
-	reasoningInfo := ""
+	modelName, providerName, reasoningInfo, modelContext := resolveModelInfo(cfg, model, m.session)
+	info := common.ModelInfo(m.com.Styles, modelName, providerName, reasoningInfo, modelContext, width)
+	var extras []string
+	if model != nil {
+		samplingInfo := config.SamplingSummary(model.ModelCfg)
+		if samplingInfo != "" {
+			extras = append(extras, m.com.Styles.Subtle.Width(width).Render(samplingInfo))
+		}
+	}
+	if cfg := m.com.Config(); cfg != nil && cfg.Options != nil && cfg.Options.DeveloperPrompt != nil {
+		promptInfo := config.DeveloperPromptSummary(*cfg.Options.DeveloperPrompt)
+		if promptInfo != "" {
+			extras = append(extras, m.com.Styles.Muted.Width(width).Render(promptInfo))
+		}
+	}
+	if len(extras) > 0 {
+		info = lipgloss.JoinVertical(lipgloss.Left, append([]string{info, ""}, extras...)...)
+	}
+	return info
+}
+
+func resolveModelInfo(cfg *config.Config, model *agent.Model, sess *session.Session) (string, string, string, *common.ModelContextInfo) {
+	modelName := "No model selected"
 	providerName := ""
+	reasoningInfo := ""
+	var modelContext *common.ModelContextInfo
 
 	if model != nil {
-		// Get provider name first
-		providerConfig, ok := m.com.Config().Providers.Get(model.ModelCfg.Provider)
-		if ok {
-			providerName = providerConfig.Name
-
-			// Only check reasoning if model can reason
-			if model.CatwalkCfg.CanReason {
-				if len(model.CatwalkCfg.ReasoningLevels) == 0 {
-					if model.ModelCfg.Think {
-						reasoningInfo = "Thinking On"
-					} else {
-						reasoningInfo = "Thinking Off"
-					}
+		modelName = cmp.Or(model.CatwalkCfg.Name, model.ModelCfg.Model, modelName)
+		if cfg != nil && cfg.Providers != nil && model.ModelCfg.Provider != "" {
+			if providerConfig, ok := cfg.Providers.Get(model.ModelCfg.Provider); ok {
+				providerName = providerConfig.Name
+			}
+		}
+		if model.CatwalkCfg.CanReason {
+			if len(model.CatwalkCfg.ReasoningLevels) == 0 {
+				if model.ModelCfg.Think {
+					reasoningInfo = "Reasoning ON"
 				} else {
-					reasoningEffort := cmp.Or(model.ModelCfg.ReasoningEffort, model.CatwalkCfg.DefaultReasoningEffort)
-					reasoningInfo = fmt.Sprintf("Reasoning %s", common.FormatReasoningEffort(reasoningEffort))
+					reasoningInfo = "Reasoning OFF"
+				}
+			} else {
+				reasoningEffort := cmp.Or(model.ModelCfg.ReasoningEffort, model.CatwalkCfg.DefaultReasoningEffort)
+				reasoningInfo = fmt.Sprintf("Reasoning %s", common.FormatReasoningEffort(reasoningEffort))
+			}
+		}
+		if sess != nil && model.CatwalkCfg.ContextWindow > 0 {
+			modelContext = &common.ModelContextInfo{
+				ContextUsed:  sess.CompletionTokens + sess.PromptTokens,
+				Cost:         sess.Cost,
+				ModelContext: model.CatwalkCfg.ContextWindow,
+			}
+		}
+		return modelName, providerName, reasoningInfo, modelContext
+	}
+
+	if cfg != nil {
+		if selected, ok := cfg.Models[config.SelectedModelTypeLarge]; ok {
+			modelName = cmp.Or(selected.Model, modelName)
+			if cfg.Providers != nil {
+				if providerConfig, ok := cfg.Providers.Get(selected.Provider); ok {
+					providerName = providerConfig.Name
 				}
 			}
 		}
 	}
 
-	var modelContext *common.ModelContextInfo
-	if model != nil && m.session != nil {
-		modelContext = &common.ModelContextInfo{
-			ContextUsed:  m.session.CompletionTokens + m.session.PromptTokens,
-			Cost:         m.session.Cost,
-			ModelContext: model.CatwalkCfg.ContextWindow,
-		}
-	}
-	return common.ModelInfo(m.com.Styles, model.CatwalkCfg.Name, providerName, reasoningInfo, modelContext, width)
+	return modelName, providerName, reasoningInfo, modelContext
 }
 
 // getDynamicHeightLimits will give us the num of items to show in each section based on the hight
@@ -105,23 +143,22 @@ func (m *UI) drawSidebar(scr uv.Screen, area uv.Rectangle) {
 		return
 	}
 
-	const logoHeightBreakpoint = 30
-
 	t := m.com.Styles
 	width := area.Dx()
 	height := area.Dy()
 
-	title := t.Muted.Width(width).MaxHeight(2).Render(m.session.Title)
-	cwd := common.PrettyPath(t, m.com.Config().WorkingDir(), width)
-	sidebarLogo := m.sidebarLogo
-	if height < logoHeightBreakpoint {
-		sidebarLogo = logo.SmallRender(m.com.Styles, width)
-	}
+	title := lipgloss.JoinVertical(
+		lipgloss.Left,
+		t.Landing.PanelTitle.Render("ACTIVE SESSION"),
+		t.Landing.Value.Width(width).MaxHeight(2).Render(m.session.Title),
+	)
+	cwd := common.PrettyPath(t, m.com.Config().WorkingDir(), max(1, width-5))
+	sidebarLogo := logo.SmallRender(m.com.Styles, width)
 	blocks := []string{
 		sidebarLogo,
 		title,
 		"",
-		cwd,
+		t.Landing.Label.Render("ROOT") + " " + cwd,
 		"",
 		m.modelInfo(width),
 		"",

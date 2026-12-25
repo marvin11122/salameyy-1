@@ -1,10 +1,12 @@
 package config
 
 import (
+	"errors"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"charm.land/catwalk/pkg/catwalk"
@@ -34,6 +36,25 @@ func TestConfig_LoadFromBytes(t *testing.T) {
 	pc, _ := loadedConfig.Providers.Get("openai")
 	require.Equal(t, "key2", pc.APIKey)
 	require.Equal(t, "https://api.openai.com/v2", pc.BaseURL)
+}
+
+func TestLoadFromConfigPathsSkipsUnreadableGlobalConfig(t *testing.T) {
+	t.Setenv(runtimeIdentityEnv, appAliasName)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "xdg-config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(t.TempDir(), "xdg-data"))
+
+	globalConfig := GlobalConfig()
+	require.NoError(t, os.MkdirAll(filepath.Dir(globalConfig), 0o755))
+	require.NoError(t, os.WriteFile(globalConfig, []byte(`{"options":{"debug":true}}`), 0o000))
+
+	t.Cleanup(func() {
+		_ = os.Chmod(globalConfig, 0o600)
+	})
+
+	cfg, err := loadFromConfigPaths([]string{globalConfig})
+	require.NoError(t, err)
+	require.NotNil(t, cfg)
+	require.Nil(t, cfg.Options)
 }
 
 func TestConfig_setDefaults(t *testing.T) {
@@ -455,6 +476,45 @@ func TestConfig_IsConfigured(t *testing.T) {
 	})
 }
 
+func TestLoadContinuesWithPartialProviderMetadataWhenLocalProviderExists(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(t.TempDir(), "data"))
+
+	originalOnce := providerOnce
+	originalList := providerList
+	originalErr := providerErr
+	t.Cleanup(func() {
+		providerOnce = originalOnce
+		providerList = originalList
+		providerErr = originalErr
+	})
+
+	providerOnce = sync.Once{}
+	providerOnce.Do(func() {})
+	providerList = []catwalk.Provider{
+		{
+			Name:                "llama.cpp",
+			ID:                  catwalk.InferenceProvider("llamacpp"),
+			APIEndpoint:         "http://127.0.0.1:8080/v1/",
+			Type:                catwalk.TypeOpenAICompat,
+			DefaultLargeModelID: "qwen-local",
+			DefaultSmallModelID: "qwen-local",
+			Models: []catwalk.Model{
+				{ID: "qwen-local", Name: "qwen-local", DefaultMaxTokens: 8192},
+			},
+		},
+	}
+	providerErr = errors.New("catwalk offline")
+
+	cwd := t.TempDir()
+	cfg, err := Load(cwd, filepath.Join(cwd, ".salamey"), false)
+	require.NoError(t, err)
+	require.True(t, cfg.IsConfigured())
+	require.Equal(t, "llamacpp", cfg.Models[SelectedModelTypeLarge].Provider)
+	require.Equal(t, "qwen-local", cfg.Models[SelectedModelTypeLarge].Model)
+}
+
 func TestConfig_setupAgentsWithNoDisabledTools(t *testing.T) {
 	cfg := &Config{
 		Options: &Options{
@@ -576,6 +636,39 @@ func TestConfig_configureProvidersCustomProviderValidation(t *testing.T) {
 		require.Equal(t, cfg.Providers.Len(), 1)
 		_, exists := cfg.Providers.Get("custom")
 		require.True(t, exists)
+	})
+
+	t.Run("known local llama provider with missing API key is allowed", func(t *testing.T) {
+		cfg := &Config{}
+		cfg.setDefaults("/tmp", "")
+
+		knownProviders := []catwalk.Provider{
+			{
+				ID:                  "llamacpp",
+				Name:                "llama.cpp",
+				APIEndpoint:         "http://127.0.0.1:8080/v1/",
+				Type:                catwalk.TypeOpenAICompat,
+				DefaultLargeModelID: "qwen-local",
+				DefaultSmallModelID: "qwen-local",
+				Models: []catwalk.Model{{
+					ID:               "qwen-local",
+					Name:             "qwen-local",
+					ContextWindow:    32768,
+					DefaultMaxTokens: 8192,
+				}},
+			},
+		}
+
+		env := env.NewFromMap(map[string]string{})
+		resolver := NewEnvironmentVariableResolver(env)
+		err := cfg.configureProviders(env, resolver, knownProviders)
+		require.NoError(t, err)
+
+		require.Equal(t, 1, cfg.Providers.Len())
+		prov, exists := cfg.Providers.Get("llamacpp")
+		require.True(t, exists)
+		require.Equal(t, "http://127.0.0.1:8080/v1/", prov.BaseURL)
+		require.Empty(t, prov.APIKey)
 	})
 
 	t.Run("custom provider with missing BaseURL is removed", func(t *testing.T) {

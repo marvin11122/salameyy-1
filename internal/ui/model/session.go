@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/salamey/salamey/internal/diff"
 	"github.com/salamey/salamey/internal/fsext"
 	"github.com/salamey/salamey/internal/history"
@@ -17,7 +18,6 @@ import (
 	"github.com/salamey/salamey/internal/ui/common"
 	"github.com/salamey/salamey/internal/ui/styles"
 	"github.com/salamey/salamey/internal/ui/util"
-	"github.com/charmbracelet/x/ansi"
 )
 
 // loadSessionMsg is a message indicating that a session and its files have

@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/salamey/salamey/internal/config"
 	"github.com/invopop/jsonschema"
+	"github.com/salamey/salamey/internal/config"
 	"github.com/spf13/cobra"
 )
 

@@ -8,13 +8,13 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/salamey/salamey/internal/session"
-	"github.com/salamey/salamey/internal/ui/list"
-	"github.com/salamey/salamey/internal/ui/styles"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/dustin/go-humanize"
 	"github.com/rivo/uniseg"
 	"github.com/sahilm/fuzzy"
+	"github.com/salamey/salamey/internal/session"
+	"github.com/salamey/salamey/internal/ui/list"
+	"github.com/salamey/salamey/internal/ui/styles"
 )
 
 // ListItem represents a selectable and searchable item in a dialog list.

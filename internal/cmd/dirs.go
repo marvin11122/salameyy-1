@@ -6,8 +6,8 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"charm.land/lipgloss/v2/table"
-	"github.com/salamey/salamey/internal/config"
 	"github.com/charmbracelet/x/term"
+	"github.com/salamey/salamey/internal/config"
 	"github.com/spf13/cobra"
 )
 

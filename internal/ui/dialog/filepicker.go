@@ -14,10 +14,10 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/salamey/salamey/internal/home"
 	"github.com/salamey/salamey/internal/ui/common"
 	fimage "github.com/salamey/salamey/internal/ui/image"
-	uv "github.com/charmbracelet/ultraviolet"
 )
 
 // FilePickerID is the identifier for the FilePicker dialog.
@@ -108,6 +108,11 @@ func NewFilePicker(com *common.Common) (*FilePicker, tea.Cmd) {
 	f.fp = fp
 
 	return f, f.fp.Init()
+}
+
+// SetAllowedExtensions restricts the file picker to the given extensions (e.g. ".gguf").
+func (f *FilePicker) SetAllowedExtensions(exts []string) {
+	f.fp.AllowedTypes = exts
 }
 
 // SetImageCapabilities sets the image capabilities for the [FilePicker].

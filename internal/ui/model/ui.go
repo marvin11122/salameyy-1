@@ -48,6 +48,7 @@ import (
 	"github.com/salamey/salamey/internal/ui/common"
 	"github.com/salamey/salamey/internal/ui/completions"
 	"github.com/salamey/salamey/internal/ui/dialog"
+	"github.com/salamey/salamey/internal/ui/effects"
 	fimage "github.com/salamey/salamey/internal/ui/image"
 	"github.com/salamey/salamey/internal/ui/logo"
 	"github.com/salamey/salamey/internal/ui/styles"
@@ -63,6 +64,8 @@ const MouseScrollThreshold = 5
 const (
 	compactModeWidthBreakpoint  = 120
 	compactModeHeightBreakpoint = 30
+	layoutModeForge             = "crush" // Legacy persisted value.
+	layoutModeAtlas             = "atlas"
 )
 
 // If pasted text has more than 2 newlines, treat it as a file attachment.
@@ -160,6 +163,7 @@ type UI struct {
 	isCanceling bool
 
 	header *header
+	face   *faceBackground
 
 	// sendProgressBar instructs the TUI to send progress bar updates to the
 	// terminal.
@@ -209,6 +213,9 @@ type UI struct {
 	// forceCompactMode tracks whether compact mode is forced by user toggle
 	forceCompactMode bool
 
+	// pickingGGUF is true when a GGUF file picker is open for the model_path setting.
+	pickingGGUF bool
+
 	// isCompact tracks whether we're currently in compact layout mode (either
 	// by user toggle or auto-switch based on window size)
 	isCompact bool
@@ -235,6 +242,13 @@ type UI struct {
 		index    int
 		draft    string
 	}
+
+	// Verbose metrics display
+	metrics             *MetricsDisplay
+	metricMessageTokens map[string]int
+
+	// sparkle renders a short completion effect for finished tool calls.
+	sparkle *effects.SparkleEffect
 }
 
 // New creates a new instance of the [UI] model.
@@ -281,17 +295,27 @@ func New(com *common.Common) *UI {
 	header := newHeader(com)
 
 	ui := &UI{
-		com:         com,
-		dialog:      dialog.NewOverlay(),
-		keyMap:      keyMap,
-		textarea:    ta,
-		chat:        ch,
-		header:      header,
-		completions: comp,
-		attachments: attachments,
-		todoSpinner: todoSpinner,
-		lspStates:   make(map[string]app.LSPClientInfo),
-		mcpStates:   make(map[string]mcp.ClientInfo),
+		com:                 com,
+		dialog:              dialog.NewOverlay(),
+		keyMap:              keyMap,
+		textarea:            ta,
+		chat:                ch,
+		header:              header,
+		completions:         comp,
+		attachments:         attachments,
+		todoSpinner:         todoSpinner,
+		face:                newFaceBackground(),
+		lspStates:           make(map[string]app.LSPClientInfo),
+		mcpStates:           make(map[string]mcp.ClientInfo),
+		metrics:             NewMetricsDisplay(),
+		metricMessageTokens: make(map[string]int),
+		sparkle: effects.NewSparkle(effects.SparkleSettings{
+			ID:     "tool-completion",
+			Width:  18,
+			Height: 5,
+			ColorA: com.Styles.Primary,
+			ColorB: com.Styles.Secondary,
+		}),
 	}
 
 	status := NewStatus(com, ui)
@@ -302,7 +326,7 @@ func New(com *common.Common) *UI {
 	ui.status = status
 
 	// Initialize compact mode from config
-	ui.forceCompactMode = com.Config().Options.TUI.CompactMode
+	ui.forceCompactMode = uiTUIOptions(com.Config()).CompactMode
 
 	// set onboarding state defaults
 	ui.onboarding.yesInitializeSelected = true
@@ -340,6 +364,11 @@ func (m *UI) Init() tea.Cmd {
 	cmds = append(cmds, m.loadCustomCommands())
 	// load prompt history async
 	cmds = append(cmds, m.loadPromptHistory())
+	if m.faceBackgroundEnabled() {
+		if cmd := m.nextFaceTickCmd(); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	}
 	return tea.Batch(cmds...)
 }
 
@@ -389,6 +418,8 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.updateLayoutAndSize()
 		}
 	}
+	m.metrics.SetQueueSize(m.promptQueue)
+	m.metrics.SetProcessing(m.isAgentBusy())
 	// Update terminal capabilities
 	m.caps.Update(msg)
 	switch msg := msg.(type) {
@@ -708,6 +739,21 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		}
+	case effects.SparkleStepMsg:
+		if m.sparkle != nil {
+			if cmd := m.sparkle.Animate(msg); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+		}
+	case faceTickMsg:
+		if m.face != nil {
+			m.face.Update(m.faceBackgroundEnabled(), m.isAgentBusy(), m.promptQueue)
+		}
+		if m.faceBackgroundEnabled() || (m.face != nil && m.face.present > 0.05) {
+			if cmd := m.nextFaceTickCmd(); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+		}
 	case spinner.TickMsg:
 		if m.dialog.HasDialogs() {
 			// route to dialog
@@ -742,6 +788,7 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case util.InfoMsg:
 		m.status.SetInfoMsg(msg)
+		m.updateLayoutAndSize()
 		ttl := msg.TTL
 		if ttl <= 0 {
 			ttl = DefaultStatusTTL
@@ -749,6 +796,7 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmds = append(cmds, clearInfoMsgCmd(ttl))
 	case util.ClearStatusMsg:
 		m.status.ClearInfoMsg()
+		m.updateLayoutAndSize()
 	case completions.CompletionItemsLoadedMsg:
 		if m.completionsOpen {
 			m.completions.SetItems(msg.Files, msg.Resources)
@@ -791,6 +839,8 @@ func (m *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // setSessionMessages sets the messages for the current session in the chat
 func (m *UI) setSessionMessages(msgs []message.Message) tea.Cmd {
 	var cmds []tea.Cmd
+	m.metrics.Reset()
+	clear(m.metricMessageTokens)
 	// Build tool result map to link tool calls with their results
 	msgPtrs := make([]*message.Message, len(msgs))
 	for i := range msgs {
@@ -804,6 +854,7 @@ func (m *UI) setSessionMessages(msgs []message.Message) tea.Cmd {
 	// Add messages to chat with linked tool results
 	items := make([]chat.MessageItem, 0, len(msgs)*2)
 	for _, msg := range msgPtrs {
+		m.recordInitialMessageMetrics(*msg)
 		switch msg.Role {
 		case message.User:
 			m.lastUserMessageTime = msg.CreatedAt
@@ -838,6 +889,35 @@ func (m *UI) setSessionMessages(msgs []message.Message) tea.Cmd {
 	}
 	m.chat.SelectLast()
 	return tea.Sequence(cmds...)
+}
+
+func (m *UI) recordInitialMessageMetrics(msg message.Message) {
+	if msg.Role != message.Assistant {
+		return
+	}
+	count := estimatedMessageTokens(msg)
+	if count == 0 {
+		return
+	}
+	m.metricMessageTokens[msg.ID] = count
+	m.metrics.AddTokenCount(count)
+}
+
+func (m *UI) recordMessageMetrics(msg message.Message) {
+	if msg.Role != message.Assistant {
+		return
+	}
+	count := estimatedMessageTokens(msg)
+	previous := m.metricMessageTokens[msg.ID]
+	if count <= previous {
+		return
+	}
+	m.metricMessageTokens[msg.ID] = count
+	m.metrics.UpdateTokenRate(count - previous)
+}
+
+func estimatedMessageTokens(msg message.Message) int {
+	return len(strings.Fields(msg.Content().Text))
 }
 
 // loadNestedToolCalls recursively loads nested tool calls for agent/agentic_fetch tools.
@@ -925,6 +1005,7 @@ func (m *UI) appendSessionMessage(msg message.Message) tea.Cmd {
 			cmds = append(cmds, cmd)
 		}
 	case message.Assistant:
+		m.recordMessageMetrics(msg)
 		items := chat.ExtractMessageItems(m.com.Styles, &msg, nil)
 		for _, item := range items {
 			if animatable, ok := item.(chat.Animatable); ok {
@@ -957,6 +1038,10 @@ func (m *UI) appendSessionMessage(msg message.Message) tea.Cmd {
 			}
 			if toolMsgItem, ok := toolItem.(chat.ToolMessageItem); ok {
 				toolMsgItem.SetResult(&tr)
+				if m.sparkle != nil {
+					m.sparkle.Burst(9, 3, 10)
+					cmds = append(cmds, m.sparkle.Start())
+				}
 				if m.chat.Follow() {
 					if cmd := m.chat.ScrollToBottomAndAnimate(); cmd != nil {
 						cmds = append(cmds, cmd)
@@ -991,6 +1076,9 @@ func (m *UI) handleClickFocus(msg tea.MouseClickMsg) (cmd tea.Cmd) {
 // that is why we need to handle creating/updating each tool call message too
 func (m *UI) updateSessionMessage(msg message.Message) tea.Cmd {
 	var cmds []tea.Cmd
+	if msg.Role == message.Assistant {
+		m.recordMessageMetrics(msg)
+	}
 	existingItem := m.chat.MessageItem(msg.ID)
 
 	if existingItem != nil {
@@ -1179,6 +1267,22 @@ func (m *UI) handleDialogMsg(msg tea.Msg) tea.Cmd {
 			cmds = append(cmds, msg.Cmd)
 		}
 
+	// GGUF file picker for model_path setting
+	case dialog.ActionOpenGGUFFIlePicker:
+		m.pickingGGUF = true
+		if cmd := m.openGGUFFIlePicker(); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+
+	// GGUF server started from loader — save model path to config so provider picks it up.
+	case dialog.ActionGGUFServerStarted:
+		if msg.ModelPath != "" {
+			cmds = append(cmds, util.CmdHandler(dialog.ActionUpdateTUISetting{
+				Key:   "model_path",
+				Value: msg.ModelPath,
+			}))
+		}
+
 	// Session dialog messages
 	case dialog.ActionSelectSession:
 		m.dialog.CloseDialog(dialog.SessionsID)
@@ -1189,6 +1293,39 @@ func (m *UI) handleDialogMsg(msg tea.Msg) tea.Cmd {
 		m.dialog.CloseDialog(dialog.CommandsID)
 		if cmd := m.openDialog(msg.DialogID); cmd != nil {
 			cmds = append(cmds, cmd)
+		}
+	case dialog.ActionRunCommand:
+		m.dialog.CloseDialog(dialog.PaletteID)
+		switch msg.Command.ID {
+		case "new_session":
+			if m.isAgentBusy() {
+				cmds = append(cmds, util.ReportWarn("Agent is busy, please wait before starting a new session..."))
+			} else if cmd := m.newSession(); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+		case "list_sessions":
+			cmds = append(cmds, m.openSessionsDialog())
+		case "switch_model", "view_models":
+			cmds = append(cmds, m.openModelsDialog())
+		case "sampling":
+			cmds = append(cmds, m.openSamplingDialog())
+		case "commands":
+			cmds = append(cmds, m.openCommandsDialog())
+		case "settings":
+			cmds = append(cmds, m.openSettingsDialog())
+		case "prompt_forge":
+			cmds = append(cmds, m.openPromptForgeDialog())
+		case "gguf_loader":
+			cmds = append(cmds, m.openGGUFLoaderDialog())
+		case "toggle_compact":
+			cmds = append(cmds, m.toggleCompactMode())
+		case "toggle_pills":
+			cmds = append(cmds, m.togglePillsExpanded())
+		case "help":
+			m.status.ToggleHelp()
+			m.updateLayoutAndSize()
+		case "docs":
+			cmds = append(cmds, m.openDocsDialog())
 		}
 
 	// Command dialog messages
@@ -1232,6 +1369,34 @@ func (m *UI) handleDialogMsg(msg tea.Msg) tea.Cmd {
 	case dialog.ActionToggleCompactMode:
 		cmds = append(cmds, m.toggleCompactMode())
 		m.dialog.CloseDialog(dialog.CommandsID)
+	case dialog.ActionUpdateTUISetting:
+		if cmd := m.applyTUISetting(msg.Key, msg.Value); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	case dialog.ActionApplySamplingPreset:
+		if cmd := m.applySamplingPreset(msg.PresetID); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	case dialog.ActionCycleSamplingControl:
+		if cmd := m.cycleSamplingControl(msg.ControlID); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	case dialog.ActionSetSamplingControlValue:
+		if cmd := m.setSamplingControlValue(msg.ControlID, msg.Value); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	case dialog.ActionApplyDeveloperPromptPreset:
+		if cmd := m.applyDeveloperPromptPreset(msg.PresetID); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	case dialog.ActionCycleDeveloperPromptField:
+		if cmd := m.cycleDeveloperPromptField(msg.Key); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	case dialog.ActionSetDeveloperPromptField:
+		if cmd := m.setDeveloperPromptField(msg.Key, msg.Value); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
 	case dialog.ActionTogglePills:
 		if cmd := m.togglePillsExpanded(); cmd != nil {
 			cmds = append(cmds, cmd)
@@ -1296,10 +1461,34 @@ func (m *UI) handleDialogMsg(msg tea.Msg) tea.Cmd {
 		}
 
 		if !isConfigured() || msg.ReAuthenticate {
-			m.dialog.CloseDialog(dialog.ModelsID)
-			if cmd := m.openAuthenticationDialog(msg.Provider, msg.Model, msg.ModelType); cmd != nil {
-				cmds = append(cmds, cmd)
+			providerCfg := config.ProviderConfig{
+				ID:      providerID,
+				BaseURL: msg.Provider.APIEndpoint,
 			}
+			if config.ProviderAllowsEmptyAPIKey(providerCfg) {
+				slog.Info("Auto-configuring keyless local provider", "provider", providerID, "baseURL", msg.Provider.APIEndpoint)
+				if err := cfg.EnsureProvider(msg.Provider); err != nil {
+					cmds = append(cmds, util.ReportError(err))
+					break
+				}
+			} else {
+				m.dialog.CloseDialog(dialog.ModelsID)
+				if cmd := m.openAuthenticationDialog(msg.Provider, msg.Model, msg.ModelType); cmd != nil {
+					cmds = append(cmds, cmd)
+				}
+				break
+			}
+		}
+		if providerCfg := (config.ProviderConfig{ID: providerID, BaseURL: msg.Provider.APIEndpoint}); config.ProviderAllowsEmptyAPIKey(providerCfg) {
+			if err := cfg.EnsureProvider(msg.Provider); err != nil {
+				cmds = append(cmds, util.ReportError(err))
+				break
+			}
+		}
+
+		if !isConfigured() {
+			m.dialog.CloseDialog(dialog.ModelsID)
+			cmds = append(cmds, util.ReportError(fmt.Errorf("provider %s is not configured", providerID)))
 			break
 		}
 
@@ -1376,17 +1565,28 @@ func (m *UI) handleDialogMsg(msg tea.Msg) tea.Cmd {
 		}
 
 	case dialog.ActionFilePickerSelected:
-		cmds = append(cmds, tea.Sequence(
-			msg.Cmd(),
-			func() tea.Msg {
-				m.dialog.CloseDialog(dialog.FilePickerID)
-				return nil
-			},
-			func() tea.Msg {
-				fimage.ResetCache()
-				return nil
-			},
-		))
+		if m.pickingGGUF {
+			m.pickingGGUF = false
+			m.dialog.CloseDialog(dialog.FilePickerID)
+			if msg.Path != "" {
+				cmds = append(cmds, util.CmdHandler(dialog.ActionUpdateTUISetting{
+					Key:   "model_path",
+					Value: msg.Path,
+				}))
+			}
+		} else {
+			cmds = append(cmds, tea.Sequence(
+				msg.Cmd(),
+				func() tea.Msg {
+					m.dialog.CloseDialog(dialog.FilePickerID)
+					return nil
+				},
+				func() tea.Msg {
+					fimage.ResetCache()
+					return nil
+				},
+			))
+		}
 
 	case dialog.ActionRunCustomCommand:
 		if len(msg.Arguments) > 0 && msg.Args == nil {
@@ -1448,6 +1648,10 @@ func (m *UI) openAuthenticationDialog(provider catwalk.Provider, model config.Se
 		isOnboarding = m.state == uiOnboarding
 	)
 
+	if config.ProviderUsesKeylessLocalAuth(string(provider.ID), provider.APIEndpoint) {
+		return nil
+	}
+
 	switch provider.ID {
 	case "hyper":
 		dlg, cmd = dialog.NewOAuthHyper(m.com, isOnboarding, provider, model, modelType)
@@ -1475,8 +1679,28 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 			m.status.ToggleHelp()
 			m.updateLayoutAndSize()
 			return true
+		case key.Matches(msg, m.keyMap.Settings):
+			if cmd := m.openSettingsDialog(); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+			return true
+		case key.Matches(msg, m.keyMap.Sampling):
+			if cmd := m.openSamplingDialog(); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+			return true
+		case key.Matches(msg, m.keyMap.PromptForge):
+			if cmd := m.openPromptForgeDialog(); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+			return true
+		case key.Matches(msg, m.keyMap.GGUFLoader):
+			if cmd := m.openGGUFLoaderDialog(); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+			return true
 		case key.Matches(msg, m.keyMap.Commands):
-			if cmd := m.openCommandsDialog(); cmd != nil {
+			if cmd := m.openPaletteDialog(); cmd != nil {
 				cmds = append(cmds, cmd)
 			}
 			return true
@@ -1665,7 +1889,7 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 					cmds = append(cmds, cmd)
 				}
 			case key.Matches(msg, m.keyMap.Editor.Commands) && m.textarea.Value() == "":
-				if cmd := m.openCommandsDialog(); cmd != nil {
+				if cmd := m.openPaletteDialog(); cmd != nil {
 					cmds = append(cmds, cmd)
 				}
 			default:
@@ -1827,11 +2051,12 @@ func (m *UI) handleKeyPressMsg(msg tea.KeyPressMsg) tea.Cmd {
 
 // drawHeader draws the header section of the UI.
 func (m *UI) drawHeader(scr uv.Screen, area uv.Rectangle) {
+	compactHeader := m.isCompact || (m.layoutMode() == layoutModeAtlas && (m.state == uiChat || m.state == uiLanding))
 	m.header.drawHeader(
 		scr,
 		area,
 		m.session,
-		m.isCompact,
+		compactHeader,
 		m.detailsOpen,
 		area.Dx(),
 	)
@@ -1848,6 +2073,13 @@ func (m *UI) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 
 	// Clear the screen first
 	screen.Clear(scr)
+	if m.face != nil && (m.state == uiChat || m.state == uiLanding) {
+		faceArea := layout.area
+		if m.state == uiChat {
+			faceArea = layout.main
+		}
+		m.face.Draw(scr, faceArea, m.faceStyles())
+	}
 
 	switch m.state {
 	case uiOnboarding:
@@ -1867,13 +2099,14 @@ func (m *UI) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 		main := uv.NewStyledString(m.landingView())
 		main.Draw(scr, layout.main)
 
-		editor := uv.NewStyledString(m.renderEditorView(scr.Bounds().Dx()))
+		editor := uv.NewStyledString(m.renderEditorView(layout.editor.Dx()))
 		editor.Draw(scr, layout.editor)
 
 	case uiChat:
-		if m.isCompact {
+		if m.isCompact || m.layoutMode() == layoutModeAtlas {
 			m.drawHeader(scr, layout.header)
-		} else {
+		}
+		if !m.isCompact && m.sidebarShown() {
 			m.drawSidebar(scr, layout.sidebar)
 		}
 
@@ -1883,7 +2116,9 @@ func (m *UI) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 		}
 
 		editorWidth := scr.Bounds().Dx()
-		if !m.isCompact {
+		if m.layoutMode() == layoutModeAtlas {
+			editorWidth = layout.editor.Dx()
+		} else if !m.isCompact && m.sidebarShown() {
 			editorWidth -= layout.sidebar.Dx()
 		}
 		editor := uv.NewStyledString(m.renderEditorView(editorWidth))
@@ -1898,8 +2133,23 @@ func (m *UI) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 	isOnboarding := m.state == uiOnboarding
 
 	// Add status and help layer
-	m.status.SetHideHelp(isOnboarding)
+	m.status.SetHideHelp(isOnboarding || !m.showKeyHints())
+	m.status.SetMetrics(m.metrics.RenderMiniMetrics(m.com.Styles))
 	m.status.Draw(scr, layout.status)
+
+	// Draw tool completion effects above the chat and below dialogs.
+	if m.sparkle != nil && m.sparkle.IsActive() && layout.main.Dx() > 0 {
+		sparkleView := m.sparkle.Render(18, 5)
+		sparkleWidth, sparkleHeight := lipgloss.Size(sparkleView)
+		if sparkleWidth > 0 && sparkleHeight > 0 {
+			x := layout.main.Max.X - sparkleWidth - 2
+			y := layout.main.Max.Y - sparkleHeight - 2
+			uv.NewStyledString(sparkleView).Draw(scr, image.Rectangle{
+				Min: image.Pt(max(layout.main.Min.X, x), max(layout.main.Min.Y, y)),
+				Max: image.Pt(layout.main.Max.X-2, layout.main.Max.Y-2),
+			})
+		}
+	}
 
 	// Draw completions popup if open
 	if !isOnboarding && m.completionsOpen && m.completions.HasItems() {
@@ -1951,8 +2201,8 @@ func (m *UI) Draw(scr uv.Screen, area uv.Rectangle) *tea.Cursor {
 
 		if m.textarea.Focused() {
 			cur := m.textarea.Cursor()
-			cur.X++                            // Adjust for app margins
-			cur.Y += m.layout.editor.Min.Y + 1 // Offset for attachments row
+			cur.X += m.layout.editor.Min.X + 1 // Adjust for app margins
+			cur.Y += m.layout.editor.Min.Y + m.editorInputOffset(layout.editor.Dx())
 			return cur
 		}
 	}
@@ -2025,6 +2275,10 @@ func (m *UI) ShortHelp() []key.Binding {
 		binds = append(binds,
 			tab,
 			commands,
+			k.Settings,
+			k.Sampling,
+			k.PromptForge,
+			k.GGUFLoader,
 			k.Models,
 		)
 
@@ -2051,6 +2305,9 @@ func (m *UI) ShortHelp() []key.Binding {
 		// no session selected
 		binds = append(binds,
 			commands,
+			k.Settings,
+			k.Sampling,
+			k.PromptForge,
 			k.Models,
 			k.Editor.Newline,
 		)
@@ -2106,6 +2363,9 @@ func (m *UI) FullHelp() [][]key.Binding {
 		mainBinds = append(mainBinds,
 			tab,
 			commands,
+			k.Settings,
+			k.Sampling,
+			k.PromptForge,
 			k.Models,
 			k.Sessions,
 		)
@@ -2164,6 +2424,9 @@ func (m *UI) FullHelp() [][]key.Binding {
 			binds = append(binds,
 				[]key.Binding{
 					commands,
+					k.Settings,
+					k.Sampling,
+					k.PromptForge,
 					k.Models,
 					k.Sessions,
 				},
@@ -2222,9 +2485,7 @@ func (m *UI) updateLayoutAndSize() {
 	if m.state == uiChat {
 		if m.forceCompactMode {
 			m.isCompact = true
-			return
-		}
-		if m.width < compactModeWidthBreakpoint || m.height < compactModeHeightBreakpoint {
+		} else if m.width < compactModeWidthBreakpoint || m.height < compactModeHeightBreakpoint {
 			m.isCompact = true
 		} else {
 			m.isCompact = false
@@ -2233,6 +2494,9 @@ func (m *UI) updateLayoutAndSize() {
 
 	m.layout = m.generateLayout(m.width, m.height)
 	m.updateSize()
+	if m.completionsOpen {
+		m.closeCompletions()
+	}
 }
 
 // updateSize updates the sizes of UI components based on the current layout.
@@ -2245,16 +2509,377 @@ func (m *UI) updateSize() {
 	// TODO: Abstract the textarea and attachments into a single editor
 	// component so we don't have to manually account for the attachments
 	// height here.
-	m.textarea.SetHeight(m.layout.editor.Dy() - 2) // Account for top margin/attachments and bottom margin
+	m.textarea.SetHeight(max(1, m.layout.editor.Dy()-2)) // Account for top margin/attachments and bottom margin
 	m.renderPills()
 
 	// Handle different app states
 	switch m.state {
 	case uiChat:
-		if !m.isCompact {
+		if !m.isCompact && m.sidebarShown() {
 			m.cacheSidebarLogo(m.layout.sidebar.Dx())
 		}
 	}
+}
+
+func (m *UI) layoutMode() string {
+	mode := strings.TrimSpace(uiTUIOptions(m.com.Config()).LayoutMode)
+	if mode == "" {
+		return layoutModeForge
+	}
+	return mode
+}
+
+func (m *UI) uiDensity() string {
+	density := strings.TrimSpace(uiTUIOptions(m.com.Config()).UIDensity)
+	if density == "" {
+		return "comfortable"
+	}
+	return density
+}
+
+func (m *UI) sidebarShown() bool {
+	tui := uiTUIOptions(m.com.Config())
+	if tui.ShowSidebar == nil {
+		return true
+	}
+	return *tui.ShowSidebar
+}
+
+func (m *UI) showKeyHints() bool {
+	tui := uiTUIOptions(m.com.Config())
+	if tui.ShowKeyhints == nil {
+		return true
+	}
+	return *tui.ShowKeyhints
+}
+
+func (m *UI) applyTUISetting(key string, value any) tea.Cmd {
+	cfg := m.com.Config()
+	if cfg == nil {
+		return util.ReportError(errors.New("configuration not found"))
+	}
+	tui := uiEnsureTUIOptions(cfg)
+	llama := uiEnsureLlamaCPPOptions(cfg)
+
+	var err error
+	switch key {
+	case "model_path":
+		path, _ := value.(string)
+		llama.Model = strings.TrimSpace(path)
+		err = cfg.SetConfigField("options.llama_cpp.model", llama.Model)
+	case "gpu_layers":
+		layers, _ := value.(int)
+		llama.GPULayers = layers
+		err = cfg.SetConfigField("options.llama_cpp.gpu_layers", layers)
+	case "threads":
+		threads, _ := value.(int)
+		llama.Threads = threads
+		err = cfg.SetConfigField("options.llama_cpp.threads", threads)
+	case "context_size_gguf":
+		size, _ := value.(int)
+		llama.ContextSize = size
+		err = cfg.SetConfigField("options.llama_cpp.context_size", size)
+	case "auto_start":
+		enabled, _ := value.(bool)
+		llama.AutoStart = enabled
+		err = cfg.SetConfigField("options.llama_cpp.auto_start", enabled)
+	case "flash_attention":
+		enabled, _ := value.(bool)
+		llama.FlashAttention = boolPtr(enabled)
+		err = cfg.SetConfigField("options.llama_cpp.flash_attention", enabled)
+	case "layout_mode":
+		mode, _ := value.(string)
+		err = cfg.SetLayoutMode(mode)
+	case "ui_density":
+		density, _ := value.(string)
+		tui.UIDensity = density
+		err = cfg.SetConfigField("options.tui.ui_density", density)
+	case "compact_mode":
+		enabled, _ := value.(bool)
+		m.forceCompactMode = enabled
+		err = cfg.SetCompactMode(enabled)
+	case "show_sidebar":
+		enabled, _ := value.(bool)
+		tui.ShowSidebar = boolPtr(enabled)
+		err = cfg.SetConfigField("options.tui.show_sidebar", enabled)
+	case "show_keyhints":
+		enabled, _ := value.(bool)
+		tui.ShowKeyhints = boolPtr(enabled)
+		err = cfg.SetConfigField("options.tui.show_keyhints", enabled)
+	case "show_mcp_diagnostics":
+		enabled, _ := value.(bool)
+		tui.ShowMCPDiagnostics = boolPtr(enabled)
+		err = cfg.SetConfigField("options.tui.show_mcp_diagnostics", enabled)
+	case "animation_speed":
+		speed, _ := value.(string)
+		tui.AnimationSpeed = speed
+		err = cfg.SetConfigField("options.tui.animation_speed", speed)
+	case "transparent":
+		enabled, _ := value.(bool)
+		tui.Transparent = boolPtr(enabled)
+		m.isTransparent = enabled
+		err = cfg.SetConfigField("options.tui.transparent", enabled)
+	case "diff_mode":
+		mode, _ := value.(string)
+		tui.DiffMode = mode
+		err = cfg.SetConfigField("options.tui.diff_mode", mode)
+	case "cursor_style":
+		style, _ := value.(string)
+		tui.CursorStyle = style
+		err = cfg.SetConfigField("options.tui.cursor_style", style)
+	case "scrollback_lines":
+		lines, _ := value.(int)
+		tui.ScrollbackLines = lines
+		err = cfg.SetConfigField("options.tui.scrollback_lines", lines)
+	default:
+		return nil
+	}
+	if err != nil {
+		return util.ReportError(err)
+	}
+
+	m.updateLayoutAndSize()
+	if key == "animation_speed" && (m.faceBackgroundEnabled() || (m.face != nil && m.face.present > 0.05)) {
+		return m.nextFaceTickCmd()
+	}
+	return nil
+}
+
+func boolPtr(v bool) *bool { return &v }
+
+func uiTUIOptions(cfg *config.Config) *config.TUIOptions {
+	if cfg == nil || cfg.Options == nil || cfg.Options.TUI == nil {
+		return &config.TUIOptions{}
+	}
+	return cfg.Options.TUI
+}
+
+func uiEnsureTUIOptions(cfg *config.Config) *config.TUIOptions {
+	if cfg.Options == nil {
+		cfg.Options = &config.Options{}
+	}
+	if cfg.Options.TUI == nil {
+		cfg.Options.TUI = &config.TUIOptions{}
+	}
+	return cfg.Options.TUI
+}
+
+func uiEnsureLlamaCPPOptions(cfg *config.Config) *config.LlamaCPPOptions {
+	if cfg.Options == nil {
+		cfg.Options = &config.Options{}
+	}
+	if cfg.Options.LlamaCPP == nil {
+		cfg.Options.LlamaCPP = &config.LlamaCPPOptions{}
+	}
+	return cfg.Options.LlamaCPP
+}
+
+func (m *UI) currentSamplingModel() config.SelectedModel {
+	cfg := m.com.Config()
+	if cfg == nil {
+		return config.SelectedModel{}
+	}
+	if agentCfg, ok := cfg.Agents[config.AgentCoder]; ok {
+		return cfg.Models[agentCfg.Model]
+	}
+	return cfg.Models[config.SelectedModelTypeLarge]
+}
+
+func (m *UI) currentSamplingModelType() (config.SelectedModelType, error) {
+	cfg := m.com.Config()
+	if cfg == nil {
+		return "", errors.New("configuration not found")
+	}
+	agentCfg, ok := cfg.Agents[config.AgentCoder]
+	if !ok {
+		return "", errors.New("agent configuration not found")
+	}
+	return agentCfg.Model, nil
+}
+
+func (m *UI) persistSamplingModel(updated config.SelectedModel, info string) tea.Cmd {
+	if m.isAgentBusy() {
+		return util.ReportWarn("Agent is busy, please wait...")
+	}
+	cfg := m.com.Config()
+	if cfg == nil {
+		return util.ReportError(errors.New("configuration not found"))
+	}
+	modelType, err := m.currentSamplingModelType()
+	if err != nil {
+		return util.ReportError(err)
+	}
+	if err := cfg.UpdatePreferredModel(modelType, updated); err != nil {
+		return util.ReportError(err)
+	}
+
+	var cmds []tea.Cmd
+	if config.SamplingPhysicsFaceEnabled(updated) || (m.face != nil && m.face.present > 0.05) {
+		if cmd := m.nextFaceTickCmd(); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	}
+	cmds = append(cmds, func() tea.Msg {
+		if err := m.com.App.UpdateAgentModel(context.TODO()); err != nil {
+			return util.ReportError(err)
+		}
+		return util.NewInfoMsg(info)
+	})
+	m.updateLayoutAndSize()
+	return tea.Batch(cmds...)
+}
+
+func (m *UI) applySamplingPreset(presetID string) tea.Cmd {
+	current := m.currentSamplingModel()
+	updated, info, err := config.SetSamplingControlValue(current, "preset", presetID)
+	if err != nil {
+		return util.ReportError(err)
+	}
+	return m.persistSamplingModel(updated, info)
+}
+
+func (m *UI) cycleSamplingControl(controlID string) tea.Cmd {
+	current := m.currentSamplingModel()
+	updated, info, err := config.ApplySamplingControl(current, controlID)
+	if err != nil {
+		return util.ReportError(err)
+	}
+	return m.persistSamplingModel(updated, info)
+}
+
+func (m *UI) setSamplingControlValue(controlID, raw string) tea.Cmd {
+	current := m.currentSamplingModel()
+	updated, info, err := config.SetSamplingControlValue(current, controlID, raw)
+	if err != nil {
+		return util.ReportError(err)
+	}
+	return m.persistSamplingModel(updated, info)
+}
+
+func (m *UI) currentDeveloperPromptOptions() config.DeveloperPromptOptions {
+	cfg := m.com.Config()
+	if cfg == nil || cfg.Options == nil {
+		return config.DefaultDeveloperPromptOptions()
+	}
+	return config.NormalizeDeveloperPromptOptions(cfg.Options.DeveloperPrompt)
+}
+
+func (m *UI) persistDeveloperPromptOptions(updated config.DeveloperPromptOptions, info string) tea.Cmd {
+	if m.isAgentBusy() {
+		return util.ReportWarn("Agent is busy, please wait...")
+	}
+	cfg := m.com.Config()
+	if cfg == nil {
+		return util.ReportError(errors.New("configuration not found"))
+	}
+	if cfg.Options == nil {
+		cfg.Options = &config.Options{}
+	}
+	cfg.Options.DeveloperPrompt = &updated
+	if err := cfg.SetConfigField("options.developer_prompt", updated); err != nil {
+		return util.ReportError(err)
+	}
+	return func() tea.Msg {
+		if err := m.com.App.UpdateAgentModel(context.TODO()); err != nil {
+			return util.ReportError(err)
+		}
+		return util.NewInfoMsg(info)
+	}
+}
+
+func (m *UI) activeProviderConfig() (config.ProviderConfig, bool) {
+	cfg := m.com.Config()
+	if cfg == nil {
+		return config.ProviderConfig{}, false
+	}
+	model := m.currentSamplingModel()
+	if model.Provider == "" {
+		return config.ProviderConfig{}, false
+	}
+	return cfg.Providers.Get(model.Provider)
+}
+
+func (m *UI) persistProviderPromptPrefix(raw string) tea.Cmd {
+	if m.isAgentBusy() {
+		return util.ReportWarn("Agent is busy, please wait...")
+	}
+	cfg := m.com.Config()
+	if cfg == nil {
+		return util.ReportError(errors.New("configuration not found"))
+	}
+	providerCfg, ok := m.activeProviderConfig()
+	if !ok {
+		return util.ReportWarn("No active provider to update")
+	}
+	providerCfg.SystemPromptPrefix = strings.TrimSpace(raw)
+	cfg.Providers.Set(providerCfg.ID, providerCfg)
+	if err := cfg.SetConfigField("providers."+providerCfg.ID+".system_prompt_prefix", providerCfg.SystemPromptPrefix); err != nil {
+		return util.ReportError(err)
+	}
+	return func() tea.Msg {
+		if err := m.com.App.UpdateAgentModel(context.TODO()); err != nil {
+			return util.ReportError(err)
+		}
+		return util.NewInfoMsg("Provider prompt prefix updated")
+	}
+}
+
+func (m *UI) applyDeveloperPromptPreset(presetID string) tea.Cmd {
+	current := m.currentDeveloperPromptOptions()
+	updated, info, err := config.ApplyDeveloperPromptPreset(current, presetID)
+	if err != nil {
+		return util.ReportError(err)
+	}
+	return m.persistDeveloperPromptOptions(updated, info)
+}
+
+func (m *UI) cycleDeveloperPromptField(key string) tea.Cmd {
+	current := m.currentDeveloperPromptOptions()
+	updated, info, err := config.CycleDeveloperPromptField(current, key)
+	if err != nil {
+		return util.ReportError(err)
+	}
+	return m.persistDeveloperPromptOptions(updated, info)
+}
+
+func (m *UI) setDeveloperPromptField(key, value string) tea.Cmd {
+	if key == "provider_prefix" {
+		return m.persistProviderPromptPrefix(value)
+	}
+	current := m.currentDeveloperPromptOptions()
+	updated, info, err := config.SetDeveloperPromptField(current, key, value)
+	if err != nil {
+		return util.ReportError(err)
+	}
+	return m.persistDeveloperPromptOptions(updated, info)
+}
+
+func (m *UI) statusAreaHeight() int {
+	if m.state == uiOnboarding {
+		if m.status != nil && m.status.HasInfoMsg() {
+			return 1
+		}
+		return 0
+	}
+	if m.showKeyHints() {
+		return 1
+	}
+	if m.status != nil && m.status.HasInfoMsg() {
+		return 1
+	}
+	return 0
+}
+
+func (m *UI) editorInputOffset(width int) int {
+	const minimumOffset = 1
+	if width <= 0 {
+		return minimumOffset
+	}
+	attachmentsView := m.attachments.Render(width)
+	if attachmentsView == "" {
+		return minimumOffset
+	}
+	return max(minimumOffset, lipgloss.Height(attachmentsView))
 }
 
 // generateLayout calculates the layout rectangles for all UI components based
@@ -2264,16 +2889,14 @@ func (m *UI) generateLayout(w, h int) uiLayout {
 	area := image.Rect(0, 0, w, h)
 
 	// The help height
-	helpHeight := 1
-	// The editor height
-	editorHeight := 5
-	// The sidebar width
-	sidebarWidth := 30
+	helpHeight := m.statusAreaHeight()
+	editorHeight, sidebarWidth := m.layoutMetrics()
 	// The header height
 	const landingHeaderHeight = 4
+	const atlasHeaderHeight = 1
 
 	var helpKeyMap help.KeyMap = m
-	if m.status != nil && m.status.ShowingAll() {
+	if helpHeight > 0 && m.status != nil && m.status.ShowingAll() && m.showKeyHints() {
 		for _, row := range helpKeyMap.FullHelp() {
 			helpHeight = max(helpHeight, len(row))
 		}
@@ -2283,7 +2906,9 @@ func (m *UI) generateLayout(w, h int) uiLayout {
 	appRect, helpRect := layout.SplitVertical(area, layout.Fixed(area.Dy()-helpHeight))
 	appRect.Min.Y += 1
 	appRect.Max.Y -= 1
-	helpRect.Min.Y -= 1
+	if helpHeight > 0 {
+		helpRect.Min.Y -= 1
+	}
 	appRect.Min.X += 1
 	appRect.Max.X -= 1
 
@@ -2323,7 +2948,11 @@ func (m *UI) generateLayout(w, h int) uiLayout {
 		// editor
 		// ------
 		// help
-		headerRect, mainRect := layout.SplitVertical(appRect, layout.Fixed(landingHeaderHeight))
+		headerHeight := landingHeaderHeight
+		if m.layoutMode() == layoutModeAtlas {
+			headerHeight = atlasHeaderHeight
+		}
+		headerRect, mainRect := layout.SplitVertical(appRect, layout.Fixed(headerHeight))
 		mainRect, editorRect := layout.SplitVertical(mainRect, layout.Fixed(mainRect.Dy()-editorHeight))
 		// Remove extra padding from editor (but keep it for header and main)
 		editorRect.Min.X -= 1
@@ -2366,6 +2995,28 @@ func (m *UI) generateLayout(w, h int) uiLayout {
 			// Add bottom margin to main
 			uiLayout.main.Max.Y -= 1
 			uiLayout.editor = editorRect
+		} else if m.layoutMode() == layoutModeAtlas {
+			headerRect, bodyRect := layout.SplitVertical(appRect, layout.Fixed(atlasHeaderHeight))
+			uiLayout.header = headerRect
+			contentRect := bodyRect
+			if m.sidebarShown() {
+				sideRect, mainRect := layout.SplitHorizontal(bodyRect, layout.Fixed(sidebarWidth))
+				mainRect.Min.X += 1
+				uiLayout.sidebar = sideRect
+				contentRect = mainRect
+			}
+
+			mainRect, editorRect := layout.SplitVertical(contentRect, layout.Fixed(contentRect.Dy()-editorHeight))
+			pillsHeight := m.pillsAreaHeight()
+			if pillsHeight > 0 {
+				pillsHeight = min(pillsHeight, mainRect.Dy())
+				chatRect, pillsRect := layout.SplitVertical(mainRect, layout.Fixed(mainRect.Dy()-pillsHeight))
+				uiLayout.main = chatRect
+				uiLayout.pills = pillsRect
+			} else {
+				uiLayout.main = mainRect
+			}
+			uiLayout.editor = editorRect
 		} else {
 			// Layout
 			//
@@ -2376,12 +3027,16 @@ func (m *UI) generateLayout(w, h int) uiLayout {
 			// ----------
 			// help
 
-			mainRect, sideRect := layout.SplitHorizontal(appRect, layout.Fixed(appRect.Dx()-sidebarWidth))
-			// Add padding left
-			sideRect.Min.X += 1
-			mainRect, editorRect := layout.SplitVertical(mainRect, layout.Fixed(mainRect.Dy()-editorHeight))
+			contentRect := appRect
+			if m.sidebarShown() {
+				mainRect, sideRect := layout.SplitHorizontal(appRect, layout.Fixed(appRect.Dx()-sidebarWidth))
+				// Add padding left
+				sideRect.Min.X += 1
+				uiLayout.sidebar = sideRect
+				contentRect = mainRect
+			}
+			mainRect, editorRect := layout.SplitVertical(contentRect, layout.Fixed(contentRect.Dy()-editorHeight))
 			mainRect.Max.X -= 1 // Add padding right
-			uiLayout.sidebar = sideRect
 			pillsHeight := m.pillsAreaHeight()
 			if pillsHeight > 0 {
 				pillsHeight = min(pillsHeight, mainRect.Dy())
@@ -2398,6 +3053,17 @@ func (m *UI) generateLayout(w, h int) uiLayout {
 	}
 
 	return uiLayout
+}
+
+func (m *UI) layoutMetrics() (editorHeight, sidebarWidth int) {
+	switch m.uiDensity() {
+	case "compact":
+		return 4, 26
+	case "spacious":
+		return 6, 34
+	default:
+		return 5, 30
+	}
 }
 
 // uiLayout defines the positioning of UI elements.
@@ -2478,13 +3144,13 @@ func (m *UI) setEditorPrompt(yolo bool) {
 	m.textarea.SetPromptFunc(4, m.normalPromptFunc)
 }
 
-// normalPromptFunc returns the normal editor prompt style ("  > " on first
+// normalPromptFunc returns the normal editor prompt style ("  › " on first
 // line, "::: " on subsequent lines).
 func (m *UI) normalPromptFunc(info textarea.PromptInfo) string {
 	t := m.com.Styles
 	if info.LineNumber == 0 {
 		if info.Focused {
-			return "  > "
+			return "  › "
 		}
 		return "::: "
 	}
@@ -2673,19 +3339,19 @@ func mimeOf(content []byte) string {
 }
 
 var readyPlaceholders = [...]string{
-	"Ready!",
-	"Ready...",
-	"Ready?",
-	"Ready for instructions",
+	"Tell SALAMEY what to forge...",
+	"Describe the next move...",
+	"Ask for a clean first pass...",
+	"Drop a task into the forge...",
 }
 
 var workingPlaceholders = [...]string{
-	"Working!",
-	"Working...",
-	"Brrrrr...",
-	"Prrrrrrrr...",
-	"Processing...",
-	"Thinking...",
+	"Forging...",
+	"Reading the terrain...",
+	"Compiling context...",
+	"Shaping the next move...",
+	"Working through it...",
+	"Forging in public...",
 }
 
 // randomizePlaceholders selects random placeholder text for the textarea's
@@ -2815,12 +3481,28 @@ func (m *UI) openDialog(id string) tea.Cmd {
 		if cmd := m.openSessionsDialog(); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
+	case dialog.SettingsID:
+		if cmd := m.openSettingsDialog(); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	case dialog.SamplingID:
+		if cmd := m.openSamplingDialog(); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	case dialog.PromptForgeID:
+		if cmd := m.openPromptForgeDialog(); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
 	case dialog.ModelsID:
 		if cmd := m.openModelsDialog(); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
 	case dialog.CommandsID:
 		if cmd := m.openCommandsDialog(); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	case dialog.PaletteID:
+		if cmd := m.openPaletteDialog(); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
 	case dialog.DocsID:
@@ -2833,6 +3515,10 @@ func (m *UI) openDialog(id string) tea.Cmd {
 		}
 	case dialog.QuitID:
 		if cmd := m.openQuitDialog(); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	case dialog.GGUFLoaderID:
+		if cmd := m.openGGUFLoaderDialog(); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
 	default:
@@ -2874,6 +3560,55 @@ func (m *UI) openModelsDialog() tea.Cmd {
 	return nil
 }
 
+func (m *UI) openSettingsDialog() tea.Cmd {
+	if m.dialog.ContainsDialog(dialog.SettingsID) {
+		m.dialog.BringToFront(dialog.SettingsID)
+		return nil
+	}
+
+	settingsDialog, err := dialog.NewSettings(m.com)
+	if err != nil {
+		return util.ReportError(err)
+	}
+
+	m.dialog.OpenDialog(settingsDialog)
+	return nil
+}
+
+func (m *UI) openSamplingDialog() tea.Cmd {
+	if m.dialog.ContainsDialog(dialog.SamplingID) {
+		m.dialog.BringToFront(dialog.SamplingID)
+		return nil
+	}
+
+	if m.currentSamplingModel().Model == "" {
+		return util.ReportWarn("No active coding model for sampling controls")
+	}
+
+	samplingDialog, err := dialog.NewSampling(m.com)
+	if err != nil {
+		return util.ReportError(err)
+	}
+
+	m.dialog.OpenDialog(samplingDialog)
+	return nil
+}
+
+func (m *UI) openPromptForgeDialog() tea.Cmd {
+	if m.dialog.ContainsDialog(dialog.PromptForgeID) {
+		m.dialog.BringToFront(dialog.PromptForgeID)
+		return nil
+	}
+
+	promptForgeDialog, err := dialog.NewPromptForge(m.com)
+	if err != nil {
+		return util.ReportError(err)
+	}
+
+	m.dialog.OpenDialog(promptForgeDialog)
+	return nil
+}
+
 // openCommandsDialog opens the commands dialog.
 func (m *UI) openCommandsDialog() tea.Cmd {
 	if m.dialog.ContainsDialog(dialog.CommandsID) {
@@ -2900,6 +3635,16 @@ func (m *UI) openCommandsDialog() tea.Cmd {
 	return nil
 }
 
+func (m *UI) openPaletteDialog() tea.Cmd {
+	if m.dialog.ContainsDialog(dialog.PaletteID) {
+		m.dialog.BringToFront(dialog.PaletteID)
+		return nil
+	}
+
+	m.dialog.OpenDialog(dialog.NewPalette(m.com))
+	return nil
+}
+
 // openDocsDialog opens the docs dialog.
 func (m *UI) openDocsDialog() tea.Cmd {
 	if m.dialog.ContainsDialog(dialog.DocsID) {
@@ -2916,6 +3661,18 @@ func (m *UI) openDocsDialog() tea.Cmd {
 	m.dialog.OpenDialog(docsDialog)
 
 	return nil
+}
+
+// openGGUFLoaderDialog opens the GGUF model loader dialog.
+func (m *UI) openGGUFLoaderDialog() tea.Cmd {
+	if m.dialog.ContainsDialog(dialog.GGUFLoaderID) {
+		m.dialog.BringToFront(dialog.GGUFLoaderID)
+		return nil
+	}
+
+	ggufDialog := dialog.NewGGUFLoader(m.com)
+	m.dialog.OpenDialog(ggufDialog)
+	return ggufDialog.Init()
 }
 
 // openReasoningDialog opens the reasoning effort dialog.
@@ -2970,6 +3727,19 @@ func (m *UI) openFilesDialog() tea.Cmd {
 	filePicker.SetImageCapabilities(&m.caps)
 	m.dialog.OpenDialog(filePicker)
 
+	return cmd
+}
+
+// openGGUFFIlePicker opens a file picker filtered for .gguf files.
+func (m *UI) openGGUFFIlePicker() tea.Cmd {
+	if m.dialog.ContainsDialog(dialog.FilePickerID) {
+		m.dialog.BringToFront(dialog.FilePickerID)
+		return nil
+	}
+
+	filePicker, cmd := dialog.NewFilePicker(m.com)
+	filePicker.SetAllowedExtensions([]string{".gguf"})
+	m.dialog.OpenDialog(filePicker)
 	return cmd
 }
 
@@ -3347,7 +4117,7 @@ func (m *UI) copyChatHighlight() tea.Cmd {
 	)
 }
 
-// renderLogo renders the Crush logo with the given styles and dimensions.
+// renderLogo renders the SALAMEY logo with the given styles and dimensions.
 func renderLogo(t *styles.Styles, compact bool, width int) string {
 	return logo.Render(t, version.Version, compact, logo.Opts{
 		FieldColor:   t.LogoFieldColor,

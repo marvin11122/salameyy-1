@@ -11,12 +11,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/catwalk/pkg/catwalk"
 	"charm.land/lipgloss/v2"
+	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/pkg/browser"
 	"github.com/salamey/salamey/internal/config"
 	"github.com/salamey/salamey/internal/oauth"
 	"github.com/salamey/salamey/internal/ui/common"
 	"github.com/salamey/salamey/internal/ui/util"
-	uv "github.com/charmbracelet/ultraviolet"
-	"github.com/pkg/browser"
 )
 
 type OAuthProvider interface {

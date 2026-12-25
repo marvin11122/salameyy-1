@@ -9,9 +9,8 @@ import (
 
 	"charm.land/catwalk/pkg/catwalk"
 	"charm.land/lipgloss/v2/tree"
-	"github.com/salamey/salamey/internal/brand"
-	"github.com/salamey/salamey/internal/config"
 	"github.com/mattn/go-isatty"
+	"github.com/salamey/salamey/internal/config"
 	"github.com/spf13/cobra"
 )
 
@@ -38,9 +37,9 @@ salamey models gpt5`,
 		if err != nil {
 			return err
 		}
-
-		if !cfg.IsConfigured() {
-			return fmt.Errorf("no providers configured - please run '%s' to set up a provider interactively", brand.CommandName)
+		knownProviders, providersErr := config.Providers(cfg)
+		if providersErr != nil && len(knownProviders) == 0 {
+			return providersErr
 		}
 
 		term := strings.ToLower(strings.Join(args, " "))
@@ -56,31 +55,60 @@ salamey models gpt5`,
 		var providerIDs []string
 		providerModels := make(map[string][]string)
 
-		for providerID, provider := range cfg.Providers.Seq2() {
-			if provider.Disable {
-				continue
-			}
-			var found bool
-			for _, model := range provider.Models {
-				if !filter(provider, model) {
+		if cfg.IsConfigured() {
+			for providerID, provider := range cfg.Providers.Seq2() {
+				if provider.Disable {
 					continue
 				}
-				providerModels[providerID] = append(providerModels[providerID], model.ID)
-				found = true
+				var found bool
+				for _, model := range provider.Models {
+					if !filter(provider, model) {
+						continue
+					}
+					providerModels[providerID] = append(providerModels[providerID], model.ID)
+					found = true
+				}
+				if !found {
+					continue
+				}
+				slices.Sort(providerModels[providerID])
+				providerIDs = append(providerIDs, providerID)
 			}
-			if !found {
-				continue
+		} else {
+			for _, provider := range knownProviders {
+				providerCfg := config.ProviderConfig{
+					ID:     string(provider.ID),
+					Name:   provider.Name,
+					Models: provider.Models,
+				}
+				var found bool
+				for _, model := range provider.Models {
+					if !filter(providerCfg, model) {
+						continue
+					}
+					providerModels[string(provider.ID)] = append(providerModels[string(provider.ID)], model.ID)
+					found = true
+				}
+				if !found {
+					continue
+				}
+				slices.Sort(providerModels[string(provider.ID)])
+				providerIDs = append(providerIDs, string(provider.ID))
 			}
-			slices.Sort(providerModels[providerID])
-			providerIDs = append(providerIDs, providerID)
 		}
 		sort.Strings(providerIDs)
 
 		if len(providerIDs) == 0 && len(args) == 0 {
-			return fmt.Errorf("no enabled providers found")
+			if cfg.IsConfigured() {
+				return fmt.Errorf("no enabled providers found")
+			}
+			return fmt.Errorf("no known providers available")
 		}
 		if len(providerIDs) == 0 {
-			return fmt.Errorf("no enabled providers found matching %q", term)
+			if cfg.IsConfigured() {
+				return fmt.Errorf("no enabled providers found matching %q", term)
+			}
+			return fmt.Errorf("no known providers found matching %q", term)
 		}
 
 		if !isatty.IsTerminal(os.Stdout.Fd()) {

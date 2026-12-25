@@ -47,10 +47,34 @@ type (
 	ActionNewSession        struct{}
 	ActionToggleHelp        struct{}
 	ActionToggleCompactMode struct{}
-	ActionToggleThinking    struct{}
-	ActionTogglePills       struct{}
-	ActionExternalEditor    struct{}
-	ActionToggleYoloMode    struct{}
+	ActionUpdateTUISetting  struct {
+		Key   string
+		Value any
+	}
+	ActionApplySamplingPreset struct {
+		PresetID string
+	}
+	ActionCycleSamplingControl struct {
+		ControlID string
+	}
+	ActionSetSamplingControlValue struct {
+		ControlID string
+		Value     string
+	}
+	ActionApplyDeveloperPromptPreset struct {
+		PresetID string
+	}
+	ActionCycleDeveloperPromptField struct {
+		Key string
+	}
+	ActionSetDeveloperPromptField struct {
+		Key   string
+		Value string
+	}
+	ActionToggleThinking struct{}
+	ActionTogglePills    struct{}
+	ActionExternalEditor struct{}
+	ActionToggleYoloMode struct{}
 	// ActionInitializeProject is a message to initialize a project.
 	ActionInitializeProject struct{}
 	ActionSummarize         struct {
@@ -129,6 +153,9 @@ type ActionCmd struct {
 type ActionFilePickerSelected struct {
 	Path string
 }
+
+// ActionOpenGGUFFIlePicker is sent to open a file picker filtered for GGUF files.
+type ActionOpenGGUFFIlePicker struct{}
 
 // Cmd returns a command that reads the file at path and sends a
 // [message.Attachement] to the program.

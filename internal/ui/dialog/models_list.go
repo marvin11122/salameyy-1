@@ -1,33 +1,48 @@
 package dialog
 
 import (
-	"fmt"
-	"slices"
 	"sort"
 	"strings"
 
+	"github.com/sahilm/fuzzy"
 	"github.com/salamey/salamey/internal/ui/list"
 	"github.com/salamey/salamey/internal/ui/styles"
-	"github.com/sahilm/fuzzy"
 )
 
 // ModelsList is a list specifically for model items and groups.
 type ModelsList struct {
 	*list.List
-	groups []ModelGroup
-	query  string
-	t      *styles.Styles
+	groups               []ModelGroup
+	query                string
+	compactLimit         int
+	t                    *styles.Styles
+	flatItems            []*ModelItem
+	searchCorpus         []string
+	groupIndexByItemID   map[string]int
+	visible              []list.Item
+	visibleIndexByItemID map[string]int
+	dirty                bool
 }
 
 // NewModelsList creates a new list suitable for model items and groups.
 func NewModelsList(sty *styles.Styles, groups ...ModelGroup) *ModelsList {
 	f := &ModelsList{
-		List:   list.NewList(),
-		groups: groups,
-		t:      sty,
+		List:                 list.NewList(),
+		groups:               groups,
+		compactLimit:         4,
+		t:                    sty,
+		groupIndexByItemID:   make(map[string]int),
+		visibleIndexByItemID: make(map[string]int),
+		dirty:                true,
 	}
 	f.RegisterRenderCallback(list.FocusedRenderCallback(f.List))
+	f.SetGroups(groups...)
 	return f
+}
+
+func (f *ModelsList) SetCompactLimit(limit int) {
+	f.compactLimit = max(0, limit)
+	f.dirty = true
 }
 
 // Len returns the number of model items across all groups.
@@ -42,28 +57,32 @@ func (f *ModelsList) Len() int {
 // SetGroups sets the model groups and updates the list items.
 func (f *ModelsList) SetGroups(groups ...ModelGroup) {
 	f.groups = groups
-	items := []list.Item{}
-	for _, g := range f.groups {
-		items = append(items, &g)
+	f.flatItems = f.flatItems[:0]
+	f.searchCorpus = f.searchCorpus[:0]
+	f.groupIndexByItemID = make(map[string]int, len(groups)*4)
+	for groupIndex, g := range f.groups {
 		for _, item := range g.Items {
-			items = append(items, item)
+			f.flatItems = append(f.flatItems, item)
+			f.searchCorpus = append(f.searchCorpus, strings.ToLower(item.Filter()))
+			f.groupIndexByItemID[item.ID()] = groupIndex
 		}
-		// Add a space separator after each provider section
-		items = append(items, list.NewSpacerItem(1))
 	}
-	f.SetItems(items...)
+	f.dirty = true
+	f.syncVisible()
 }
 
 // SetFilter sets the filter query and updates the list items.
 func (f *ModelsList) SetFilter(q string) {
 	f.query = q
-	f.SetItems(f.VisibleItems()...)
+	f.dirty = true
+	f.syncVisible()
 }
 
 // SetSelected sets the selected item index. It overrides the base method to
 // skip non-model items.
 func (f *ModelsList) SetSelected(index int) {
-	if index < 0 || index >= f.Len() {
+	f.syncVisible()
+	if index < 0 || index >= len(f.visible) {
 		f.List.SetSelected(index)
 		return
 	}
@@ -76,7 +95,7 @@ func (f *ModelsList) SetSelected(index int) {
 		}
 		f.List.SetSelected(index + 1)
 		index++
-		if index >= f.Len() {
+		if index >= len(f.visible) {
 			return
 		}
 	}
@@ -84,21 +103,31 @@ func (f *ModelsList) SetSelected(index int) {
 
 // SetSelectedItem sets the selected item in the list by item ID.
 func (f *ModelsList) SetSelectedItem(itemID string) {
+	f.syncVisible()
 	if itemID == "" {
-		f.SetSelected(0)
+		f.SelectFirst()
 		return
 	}
+	if index, ok := f.visibleIndexByItemID[itemID]; ok {
+		f.SetSelected(index)
+		return
+	}
+	f.SelectFirst()
+}
 
-	count := 0
-	for _, g := range f.groups {
-		for _, item := range g.Items {
-			if item.ID() == itemID {
-				f.SetSelected(count)
-				return
-			}
-			count++
+func (f *ModelsList) syncVisible() {
+	if !f.dirty {
+		return
+	}
+	f.visible = f.computeVisibleItems()
+	f.visibleIndexByItemID = make(map[string]int, len(f.flatItems))
+	for idx, item := range f.visible {
+		if modelItem, ok := item.(*ModelItem); ok {
+			f.visibleIndexByItemID[modelItem.ID()] = idx
 		}
 	}
+	f.dirty = false
+	f.SetItems(f.visible...)
 }
 
 // SelectNext selects the next model item, skipping any non-focusable items
@@ -176,77 +205,73 @@ func (f *ModelsList) IsSelectedLast() bool {
 
 // VisibleItems returns the visible items after filtering.
 func (f *ModelsList) VisibleItems() []list.Item {
-	query := strings.ToLower(strings.ReplaceAll(f.query, " ", ""))
+	f.syncVisible()
+	return f.visible
+}
 
+func (f *ModelsList) computeVisibleItems() []list.Item {
+	query := strings.ToLower(strings.TrimSpace(f.query))
 	if query == "" {
-		// No filter, return all items with group headers
 		items := []list.Item{}
 		for _, g := range f.groups {
-			items = append(items, &g)
-			for _, item := range g.Items {
+			group := g
+			visibleItems := group.Items
+			limit := group.PreviewLimit
+			if limit == 0 && group.ProviderID != "recent" {
+				limit = f.compactLimit
+			}
+			if limit > 0 && len(visibleItems) > limit {
+				group.HiddenCount = len(visibleItems) - limit
+				visibleItems = visibleItems[:limit]
+			} else {
+				group.HiddenCount = 0
+			}
+			items = append(items, &group)
+			for _, item := range visibleItems {
 				item.SetMatch(fuzzy.Match{})
 				items = append(items, item)
 			}
-			// Add a space separator after each provider section
-			items = append(items, list.NewSpacerItem(1))
 		}
 		return items
 	}
 
-	filterableItems := make([]list.FilterableItem, 0, f.Len())
-	for _, g := range f.groups {
-		for _, item := range g.Items {
-			filterableItems = append(filterableItems, item)
+	for _, item := range f.flatItems {
+		item.SetMatch(fuzzy.Match{})
+	}
+
+	matches := fuzzy.Find(query, f.searchCorpus)
+	sort.SliceStable(matches, func(i, j int) bool {
+		return matches[i].Score > matches[j].Score
+	})
+
+	groupMatches := make(map[int][]*ModelItem, len(f.groups))
+	groupMatchMeta := make(map[string]fuzzy.Match, len(matches))
+	for _, match := range matches {
+		if match.Index < 0 || match.Index >= len(f.flatItems) {
+			continue
 		}
+		item := f.flatItems[match.Index]
+		groupIndex, ok := f.groupIndexByItemID[item.ID()]
+		if !ok {
+			continue
+		}
+		item.SetMatch(match)
+		groupMatches[groupIndex] = append(groupMatches[groupIndex], item)
+		groupMatchMeta[item.ID()] = match
 	}
 
 	items := []list.Item{}
-	visitedGroups := map[int]bool{}
-
-	// Reconstruct groups with matched items
-	// Find which group this item belongs to
-	for gi, g := range f.groups {
-		addedCount := 0
-		name := strings.ToLower(g.Title) + " "
-
-		names := make([]string, len(filterableItems))
-		for i, item := range filterableItems {
-			ms := item.(*ModelItem)
-			names[i] = fmt.Sprintf("%s%s", name, ms.Filter())
+	for groupIndex, g := range f.groups {
+		matchedItems := groupMatches[groupIndex]
+		if len(matchedItems) == 0 {
+			continue
 		}
-
-		matches := fuzzy.Find(query, names)
-		sort.SliceStable(matches, func(i, j int) bool {
-			return matches[i].Score > matches[j].Score
-		})
-
-		for _, match := range matches {
-			item := filterableItems[match.Index].(*ModelItem)
-			idxs := []int{}
-			for _, idx := range match.MatchedIndexes {
-				// Adjusts removing provider name highlights
-				if idx < len(name) {
-					continue
-				}
-				idxs = append(idxs, idx-len(name))
-			}
-
-			match.MatchedIndexes = idxs
-			if slices.Contains(g.Items, item) {
-				if !visitedGroups[gi] {
-					// Add section header
-					items = append(items, &g)
-					visitedGroups[gi] = true
-				}
-				// Add the matched item
-				item.SetMatch(match)
-				items = append(items, item)
-				addedCount++
-			}
-		}
-		if addedCount > 0 {
-			// Add a space separator after each provider section
-			items = append(items, list.NewSpacerItem(1))
+		group := g
+		group.HiddenCount = 0
+		items = append(items, &group)
+		for _, item := range matchedItems {
+			item.SetMatch(groupMatchMeta[item.ID()])
+			items = append(items, item)
 		}
 	}
 
@@ -255,7 +280,7 @@ func (f *ModelsList) VisibleItems() []list.Item {
 
 // Render renders the filterable list.
 func (f *ModelsList) Render() string {
-	f.SetItems(f.VisibleItems()...)
+	f.syncVisible()
 	return f.List.Render()
 }
 

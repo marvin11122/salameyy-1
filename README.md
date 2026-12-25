@@ -1,15 +1,16 @@
-# SALAMEY
+# ✦ SALAMEY // FORGE
 
 <p align="center">
-    <a href="https://stuff.charm.sh/crush/charm-crush.png"><img width="450" alt="Charm SALAMEY Logo" src="https://github.com/user-attachments/assets/cf8ca3ce-8b02-43f0-9d0f-5a331488da4b" /></a><br />
-    <a href="https://github.com/charmbracelet/crush/releases"><img src="https://img.shields.io/github/release/charmbracelet/crush" alt="Latest Release"></a>
-    <a href="https://github.com/charmbracelet/crush/actions"><img src="https://github.com/charmbracelet/crush/actions/workflows/build.yml/badge.svg" alt="Build Status"></a>
+    <strong>✦ SALAMEY ✦</strong><br />
+    <em>BUILD BOLD. SHIP CLEAN.</em><br /><br />
+    <a href="https://github.com/salamey/salamey/releases"><img src="https://img.shields.io/github/release/salamey/salamey" alt="Latest Release"></a>
+    <a href="https://github.com/salamey/salamey/actions"><img src="https://github.com/salamey/salamey/actions/workflows/build.yml/badge.svg" alt="Build Status"></a>
 </p>
 
-<p align="center">Your new coding bestie, now available in your favourite terminal.<br />Your tools, your code, and your workflows, wired into your LLM of choice.</p>
+<p align="center">A terminal-native AI coding forge.<br />Your tools, your code, and your workflows, wired into your LLM of choice.</p>
 <p align="center">终端里的编程新搭档，<br />无缝接入你的工具、代码与工作流，全面兼容主流 LLM 模型。</p>
 
-<p align="center"><img width="800" alt="SALAMEY Demo" src="https://github.com/user-attachments/assets/58280caf-851b-470a-b6f7-d5c4ea8a1968" /></p>
+<p align="center"><code>salamey</code> turns a terminal into a focused, model-flexible coding cockpit.</p>
 
 > [!IMPORTANT]
 > `SALAMEY` is the public product name. For compatibility, the CLI command,
@@ -22,15 +23,32 @@
 - **Multi-Model:** choose from a wide range of LLMs or add your own via OpenAI- or Anthropic-compatible APIs
 - **Flexible:** switch LLMs mid-session while preserving context
 - **Session-Based:** maintain multiple work sessions and contexts per project
+- **Forge Shell:** enter every project through a focused workspace cockpit with live model, LSP, MCP, and session signals
 - **LSP-Enhanced:** SALAMEY uses LSPs for additional context, just like you do
 - **Extensible:** add capabilities via MCPs (`http`, `stdio`, and `sse`)
 - **Works Everywhere:** first-class support in every terminal on macOS, Linux, Windows (PowerShell and WSL), Android, FreeBSD, OpenBSD, and NetBSD
 - **Industrial Grade:** built on the Charm ecosystem, powering 25k+ applications, from leading open source projects to business-critical infrastructure
 
+## Developer Docs
+
+SALAMEY ships a local Charm documentation cache and can fetch the live
+SALAMEY catalog when network access is available:
+
+```bash
+salamey docs
+salamey docs bubbletea
+salamey docs --live
+salamey docs --remote https://api.github.com/repos/your-org/your-docs/contents/docs/charm
+```
+
+Set `SALAMEY_DOCS_URL` to make a compatible remote contents endpoint the
+default for the docs command. `CRUSH_DOCS_URL` remains accepted as a legacy
+environment-variable alias.
+
 ## Installation
 
-Install and run SALAMEY through the existing `crush` package and command names
-for now:
+Run SALAMEY as `salamey`. Existing `crush` package names, distribution channels,
+and on-disk identifiers remain supported as compatibility aliases:
 
 ```bash
 # Homebrew
@@ -170,7 +188,7 @@ Or, download it:
 Or just install it with Go:
 
 ```
-go install github.com/charmbracelet/crush@latest
+go install github.com/salamey/salamey@latest
 ```
 
 > [!WARNING]
@@ -182,7 +200,7 @@ go install github.com/charmbracelet/crush@latest
 
 The quickest way to get started is to grab an API key for your preferred
 provider such as Anthropic, OpenAI, Groq, OpenRouter, or Vercel AI Gateway and
-launch the CLI with `crush`. SALAMEY will prompt you to enter your API key.
+launch the CLI with `salamey`. SALAMEY will prompt you to enter your API key.
 
 That said, you can also set environment variables for preferred providers.
 
@@ -244,6 +262,29 @@ or globally, with the following priority:
 
 SALAMEY uses the `salamey` paths by default. The `crush` filenames and legacy
 global location are still accepted as compatibility fallbacks.
+
+To import legacy `crush` config and project data into the SALAMEY paths, run
+`salamey migrate --dry-run` first and then `salamey migrate`.
+
+### Local GGUF and llama.cpp workflows
+
+SALAMEY can maintain a local GGUF registry and manage a compatible
+`llama-server` process:
+
+```bash
+salamey gguf scan ~/.local/share/models --recursive
+salamey gguf list
+salamey gguf compare model-id-a model-id-b
+salamey llama load model-id
+salamey llama status
+salamey llama switch model-id --role both
+salamey gguf benchmark
+```
+
+Use `salamey gguf download ORG/REPO/main/model.gguf` to download a model from
+Hugging Face. `salamey gguf benchmark` sends a deterministic non-streaming
+completion request to the configured local server and reports average duration
+and completion tokens per second.
 
 Configuration itself is stored as a JSON object:
 
@@ -377,7 +418,7 @@ permissions. Use this with care.
 }
 ```
 
-You can also skip all permission prompts entirely by running `crush --yolo`.
+You can also skip all permission prompts entirely by running `salamey --yolo`.
 Be very, very careful with this feature.
 
 ### Disabling Built-In Tools
@@ -484,16 +525,16 @@ it creates. You can customize this behavior with the `attribution` option:
 }
 ```
 
-Compatibility note: the literal generated strings below still use `Crush`
-today.
+Compatibility note: existing content may retain legacy attribution wording, but
+new SALAMEY-generated content uses the SALAMEY product name.
 
 - `trailer_style`: Controls the attribution trailer added to commit messages
   (default: `assisted-by`)
-	- `assisted-by`: Adds `Assisted-by: [Model Name] via Crush <crush@charm.land>`
+	- `assisted-by`: Adds `Assisted-by: [Model Name] via SALAMEY <crush@charm.land>`
 	  (includes the model name)
-	- `co-authored-by`: Adds `Co-Authored-By: Crush <crush@charm.land>`
+	- `co-authored-by`: Adds `Co-Authored-By: SALAMEY <crush@charm.land>`
 	- `none`: No attribution trailer
-- `generated_with`: When true (default), adds `💘 Generated with Crush` line to
+- `generated_with`: When true (default), adds `💘 Generated with SALAMEY` line to
   commit messages and PR descriptions
 
 ### Custom Providers
@@ -577,7 +618,7 @@ SALAMEY currently supports running Anthropic models through Bedrock, with cachin
 
 - A Bedrock provider will appear once you have AWS configured, i.e. `aws configure`
 - SALAMEY also expects the `AWS_REGION` or `AWS_DEFAULT_REGION` to be set
-- To use a specific AWS profile set `AWS_PROFILE` in your environment, i.e. `AWS_PROFILE=myprofile crush`
+- To use a specific AWS profile set `AWS_PROFILE` in your environment, i.e. `AWS_PROFILE=myprofile salamey`
 - Alternatively to `aws configure`, you can also just set `AWS_BEARER_TOKEN_BEDROCK`
 
 ### Vertex AI Platform
@@ -673,16 +714,16 @@ The CLI also contains some helper commands to make perusing recent logs easier:
 
 ```bash
 # Print the last 1000 lines
-crush logs
+salamey logs
 
 # Print the last 500 lines
-crush logs --tail 500
+salamey logs --tail 500
 
 # Follow logs in real time
-crush logs --follow
+salamey logs --follow
 ```
 
-Want more logging? Run `crush` with the `--debug` flag, or enable it in the
+Want more logging? Run `salamey` with the `--debug` flag, or enable it in the
 config:
 
 ```json
@@ -730,24 +771,24 @@ export SALAMEY_DISABLE_PROVIDER_AUTO_UPDATE=1
 
 ### Manually updating providers
 
-Manually updating providers is possible with the `crush update-providers`
+Manually updating providers is possible with the `salamey update-providers`
 command:
 
 ```bash
 # Update providers remotely from Catwalk.
-crush update-providers
+salamey update-providers
 
 # Update providers from a custom Catwalk base URL.
-crush update-providers https://example.com/
+salamey update-providers https://example.com/
 
 # Update providers from a local file.
-crush update-providers /path/to/local-providers.json
+salamey update-providers /path/to/local-providers.json
 
-# Reset providers to the embedded version, embedded at crush at build time.
-crush update-providers embedded
+# Reset providers to the embedded version, embedded at SALAMEY build time.
+salamey update-providers embedded
 
 # For more info:
-crush update-providers --help
+salamey update-providers --help
 ```
 
 ## Metrics

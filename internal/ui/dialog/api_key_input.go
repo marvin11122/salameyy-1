@@ -1,7 +1,9 @@
 package dialog
 
 import (
+	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -11,12 +13,12 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/catwalk/pkg/catwalk"
+	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/exp/charmtone"
 	"github.com/salamey/salamey/internal/config"
 	"github.com/salamey/salamey/internal/ui/common"
 	"github.com/salamey/salamey/internal/ui/styles"
 	"github.com/salamey/salamey/internal/ui/util"
-	uv "github.com/charmbracelet/ultraviolet"
-	"github.com/charmbracelet/x/exp/charmtone"
 )
 
 type APIKeyInputState int
@@ -287,6 +289,10 @@ func (m *APIKeyInput) ShortHelp() []key.Binding {
 }
 
 func (m *APIKeyInput) verifyAPIKey() tea.Msg {
+	if config.ProviderUsesKeylessLocalAuth(string(m.provider.ID), m.provider.APIEndpoint) {
+		return ActionChangeAPIKeyState{APIKeyInputStateVerified}
+	}
+
 	start := time.Now()
 
 	providerConfig := config.ProviderConfig{
@@ -312,6 +318,14 @@ func (m *APIKeyInput) verifyAPIKey() tea.Msg {
 }
 
 func (m *APIKeyInput) saveKeyAndContinue() Action {
+	if config.ProviderUsesKeylessLocalAuth(string(m.provider.ID), m.provider.APIEndpoint) {
+		return ActionSelectModel{
+			Provider:  m.provider,
+			Model:     m.model,
+			ModelType: m.modelType,
+		}
+	}
+
 	cfg := m.com.Config()
 
 	err := cfg.SetProviderAPIKey(string(m.provider.ID), m.input.Value())
@@ -319,9 +333,59 @@ func (m *APIKeyInput) saveKeyAndContinue() Action {
 		return ActionCmd{util.ReportError(fmt.Errorf("failed to save API key: %w", err))}
 	}
 
+	model := m.model
+	if string(m.provider.ID) == "nvidia" {
+		if err := config.SyncNVIDIAProvider(context.Background(), cfg); err != nil {
+			slog.Warn("NVIDIA catalog refresh failed, continuing with fallback catalog", "error", err)
+		} else if updated, ok := dialogDefaultProviderSelection(cfg, string(m.provider.ID), m.modelType); ok {
+			model = updated
+		}
+	}
+
 	return ActionSelectModel{
 		Provider:  m.provider,
-		Model:     m.model,
+		Model:     model,
 		ModelType: m.modelType,
 	}
+}
+
+func dialogDefaultProviderSelection(cfg *config.Config, providerID string, modelType config.SelectedModelType) (config.SelectedModel, bool) {
+	if cfg == nil {
+		return config.SelectedModel{}, false
+	}
+
+	providers, err := config.Providers(cfg)
+	if err == nil {
+		for _, provider := range providers {
+			if string(provider.ID) != providerID {
+				continue
+			}
+			defaultModelID := provider.DefaultLargeModelID
+			if modelType == config.SelectedModelTypeSmall && provider.DefaultSmallModelID != "" {
+				defaultModelID = provider.DefaultSmallModelID
+			}
+			model := cfg.GetModel(providerID, defaultModelID)
+			if model == nil {
+				break
+			}
+			return config.SelectedModel{
+				Provider:        providerID,
+				Model:           model.ID,
+				MaxTokens:       model.DefaultMaxTokens,
+				ReasoningEffort: model.DefaultReasoningEffort,
+			}, true
+		}
+	}
+
+	if providerCfg, ok := cfg.Providers.Get(providerID); ok && len(providerCfg.Models) > 0 {
+		model := providerCfg.Models[0]
+		return config.SelectedModel{
+			Provider:        providerID,
+			Model:           model.ID,
+			MaxTokens:       model.DefaultMaxTokens,
+			ReasoningEffort: model.DefaultReasoningEffort,
+		}, true
+	}
+
+	return config.SelectedModel{}, false
 }
