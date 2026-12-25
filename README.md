@@ -1,855 +1,158 @@
-# ✦ SALAMEY // FORGE
-
 <p align="center">
-    <strong>✦ SALAMEY ✦</strong><br />
-    <em>BUILD BOLD. SHIP CLEAN.</em><br /><br />
-    <a href="https://github.com/salamey/salamey/releases"><img src="https://img.shields.io/github/release/salamey/salamey" alt="Latest Release"></a>
-    <a href="https://github.com/salamey/salamey/actions"><img src="https://github.com/salamey/salamey/actions/workflows/build.yml/badge.svg" alt="Build Status"></a>
+  <img src="assets/banner.svg" alt="SALAMEY OMNI banner" width="100%" />
 </p>
 
-<p align="center">A terminal-native AI coding forge.<br />Your tools, your code, and your workflows, wired into your LLM of choice.</p>
-<p align="center">终端里的编程新搭档，<br />无缝接入你的工具、代码与工作流，全面兼容主流 LLM 模型。</p>
+# ✦ SALAMEY OMNI
 
-<p align="center">
-  <img src="assets/salamey-forge-hero.svg" alt="SALAMEY Forge product artwork" width="100%" />
-</p>
+**ONE BINARY. ZERO MERCY. ∞ POTENTIAL.**
 
-<p align="center"><code>salamey</code> turns a terminal into a focused, model-flexible coding cockpit.</p>
+A single-binary, terminal-native engineering cockpit: live AI chat, a deterministic
+repo scanner, its own stack virtual machine, a DeepMind-style search planner,
+persistent associative memory and an MCP server for other coding agents —
+all built on [charm.land](https://charm.land) (BubbleTea v2 + Lipgloss v2).
 
-> [!IMPORTANT]
-> `SALAMEY` is the public product name. For compatibility, the CLI command,
-> package names, repo paths, config filenames, schema URL, environment
-> variables, and on-disk directories still use existing `crush` identifiers
-> unless noted otherwise.
+> Independent open-source project. Not affiliated with Google/DeepMind, the NSA,
+> Microsoft or Apple — only inspired by their engineering standards.
 
-## Features
+```
+   ███████  █████  ██       █████  ███    ███ ███████ ██    ██
+   ██      ██   ██ ██      ██   ██ ████  ████ ██       ██  ██
+   ███████ ███████ ██      ███████ ██ ████ ██ █████     ████
+        ██ ██   ██ ██      ██   ██ ██  ██  ██ ██         ██
+   ███████ ██   ██ ███████ ██   ██ ██      ██ ███████    ██
+                 O M N I  ·  THE MACHINE THAT BUILDS MACHINES
+```
 
-- **Multi-Model:** choose from a wide range of LLMs or add your own via OpenAI- or Anthropic-compatible APIs
-- **Flexible:** switch LLMs mid-session while preserving context
-- **Session-Based:** maintain multiple work sessions and contexts per project
-- **Forge Shell:** enter every project through a focused workspace cockpit with live model, LSP, MCP, and session signals
-- **LSP-Enhanced:** SALAMEY uses LSPs for additional context, just like you do
-- **Extensible:** add capabilities via MCPs (`http`, `stdio`, and `sse`)
-- **Works Everywhere:** first-class support in every terminal on macOS, Linux, Windows (PowerShell and WSL), Android, FreeBSD, OpenBSD, and NetBSD
-- **Industrial Grade:** built on the Charm ecosystem, powering 25k+ applications, from leading open source projects to business-critical infrastructure
+## What's inside
 
-## Developer Docs
+| Module | What it does |
+|---|---|
+| **OMNI TUI** | BubbleTea v2 cockpit: dashboard, AI chat (streaming), plan, VM, memory, model picker, approval-gated tools — keys `c a p v b m r e ? q` |
+| **SCANNER** | Deterministic repo health 0–100: languages, largest files, TODO/FIXME/HACK, secret heuristics, duplicate files (SHA-256), git state, Markdown/JSON/HTML export |
+| **SALAMEY VM** | Own stack machine: assembler → bytecode (`SVM1`), 1K stack, 64 KiB memory, 8 registers, CALL/RET, syscalls, bounds checks, step limit, disassembler |
+| **PLANNER** | Beam search over fix-action orderings + Monte-Carlo rollouts with a value/cost/risk world model (deterministic LCG, reproducible) |
+| **MEMORY** | Persistent `.salamey/memory.jsonl` with 64-dim hashed bag-of-words embeddings, cosine similarity, lexical bonus and recency decay — zero dependencies |
+| **AI** | Streaming chat against OpenAI, Anthropic, OpenRouter, xAI, DeepSeek, local Ollama/LM Studio or any OpenAI-compatible endpoint |
+| **AGENT TOOLS** | `read_file`, `list_dir`, `grep` free; `write_file` and `run_shell` require `y` approval in the TUI; paths sandboxed to the project |
+| **MCP SERVER** | stdio JSON-RPC server with 14 tools (scan, health, read/write, grep, shell, tests, diagnostics, VM, plan, memory) for OpenCode/Claude/any MCP client |
 
-SALAMEY ships a local Charm documentation cache and can fetch the live
-SALAMEY catalog when network access is available:
+## Quickstart
 
 ```bash
-salamey docs
-salamey docs bubbletea
-salamey docs --live
-salamey docs --remote https://api.github.com/repos/your-org/your-docs/contents/docs/charm
+git clone https://github.com/marvin11122/salameyy-1.git
+cd salameyy-1
+go build -trimpath -ldflags="-s -w" -o salamey .
+./salamey about                 # brand + components
+./salamey .                     # TUI cockpit
 ```
 
-Set `SALAMEY_DOCS_URL` to make a compatible remote contents endpoint the
-default for the docs command. `CRUSH_DOCS_URL` remains accepted as a legacy
-environment-variable alias.
-
-## Installation
-
-Run SALAMEY as `salamey`. Existing `crush` package names, distribution channels,
-and on-disk identifiers remain supported as compatibility aliases:
+AI is optional; the scanner, VM, planner and memory work offline. To enable chat:
 
 ```bash
-# Homebrew
-brew install charmbracelet/tap/crush
-
-# NPM
-npm install -g @charmland/crush
-
-# Arch Linux (btw)
-yay -S crush-bin
-
-# Nix
-nix run github:numtide/nix-ai-tools#crush
-
-# FreeBSD
-pkg install crush
+export OPENAI_API_KEY=sk-...            # or ANTHROPIC_API_KEY / OPENROUTER_API_KEY / XAI_API_KEY / DEEPSEEK_API_KEY
+# or fully local:
+ollama pull llama3.1                    # no key needed, picked up as provider
+./salamey ask "explain the planner in this repo" .
 ```
 
-Windows users:
+Any OpenAI-compatible endpoint:
 
 ```bash
-# Winget
-winget install charmbracelet.crush
-
-# Scoop
-scoop bucket add charm https://github.com/charmbracelet/scoop-bucket.git
-scoop install crush
+SALAMEY_BASE_URL=http://localhost:1234/v1 SALAMEY_MODEL=my-model SALAMEY_API_KEY=x ./salamey
 ```
 
-<details>
-<summary><strong>Nix (NUR)</strong></summary>
+## CLI
 
-SALAMEY is available via the official Charm [NUR](https://github.com/nix-community/NUR) in `nur.repos.charmbracelet.crush`, which is the most up-to-date way to get SALAMEY in Nix.
+```text
+salamey [path]                       open OMNI TUI cockpit
+salamey scan [path] [--json]         deterministic repo audit (exit 2 if health < 60)
+salamey plan [path]                  beam + Monte-Carlo fix plan
+salamey ask "prompt" [path]          one-shot streaming AI answer
+salamey memory add "text" [--kind k] persistent memory
+salamey memory list                  list memories
+salamey memory recall "query" [k]    associative recall
+salamey vm run FILE.svm [root]       run SALAMEY VM program
+salamey vm compile FILE.svm [out.bc] assemble to bytecode
+salamey vm runbc FILE.bc [root]      run bytecode
+salamey vm dis FILE.svm|FILE.bc      disassemble
+salamey models                       providers + key status
+salamey about | version | help
+```
 
-You can also try out SALAMEY via the NUR with `nix-shell`:
+### VM demo
 
 ```bash
-# Add the NUR channel.
-nix-channel --add https://github.com/nix-community/NUR/archive/main.tar.gz nur
-nix-channel --update
-
-# Get SALAMEY in a Nix shell.
-nix-shell -p '(import <nur> { pkgs = import <nixpkgs> {}; }).repos.charmbracelet.crush'
+./salamey vm run examples/fib.svm .   # prints 89 (fib(10)), exit=0, steps=184
+./salamey vm compile examples/fib.svm /tmp/fib.bc
+./salamey vm dis /tmp/fib.bc
+./salamey vm runbc /tmp/fib.bc .
 ```
 
-### NixOS & Home Manager Module Usage via NUR
+Instruction set: `PUSH POP DUP SWAP ADD SUB MUL DIV MOD AND OR XOR SHL SHR NEG NOT LOAD STORE LDBYTE STBYTE JMP JZ JNZ JL JGE CALL RET SETR GETR PRINT READFILE SCAN SHELL HALT`.
 
-SALAMEY provides NixOS and Home Manager modules via NUR.
-You can use these modules directly in your flake by importing them from NUR. Since it auto detects whether its a home manager or nixos context you can use the import the exact same way :)
+### TUI keys
 
-```nix
-{
-  inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    nur.url = "github:nix-community/NUR";
-  };
+| Context | Keys |
+|---|---|
+| Dashboard | `c` chat · `a` ask AI about findings · `p` plan · `v` VM · `b` memory · `m` models · `r` rescan · `e` export · `j/k` findings · `?` help · `q` quit |
+| Chat | `enter` send · `esc` dashboard · `ctrl+u` clear · `ctrl+c` quit |
+| Models | `j/k` choose · `enter` activate |
+| Tool approval | `y` approve · any other key reject |
 
-  outputs = { self, nixpkgs, nur, ... }: {
-    nixosConfigurations.your-hostname = nixpkgs.lib.nixosSystem {
-      system = "x86_64-linux";
-      modules = [
-        nur.modules.nixos.default
-        nur.repos.charmbracelet.modules.crush
-        {
-          programs.crush = {
-            enable = true;
-            settings = {
-              providers = {
-                openai = {
-                  id = "openai";
-                  name = "OpenAI";
-                  base_url = "https://api.openai.com/v1";
-                  type = "openai";
-                  api_key = "sk-fake123456789abcdef...";
-                  models = [
-                    {
-                      id = "gpt-4";
-                      name = "GPT-4";
-                    }
-                  ];
-                };
-              };
-              lsp = {
-                go = { command = "gopls"; enabled = true; };
-                nix = { command = "nil"; enabled = true; };
-              };
-              options = {
-                context_paths = [ "/etc/nixos/configuration.nix" ];
-                tui = { compact_mode = true; };
-                debug = false;
-              };
-            };
-          };
-        }
-      ];
-    };
-  };
-}
-```
+## MCP server
 
-</details>
-
-<details>
-<summary><strong>Debian/Ubuntu</strong></summary>
+The MCP server lives in `mcp/` (same module). Build it next to the main binary:
 
 ```bash
-sudo mkdir -p /etc/apt/keyrings
-curl -fsSL https://repo.charm.sh/apt/gpg.key | sudo gpg --dearmor -o /etc/apt/keyrings/charm.gpg
-echo "deb [signed-by=/etc/apt/keyrings/charm.gpg] https://repo.charm.sh/apt/ * *" | sudo tee /etc/apt/sources.list.d/charm.list
-sudo apt update && sudo apt install crush
+go build -trimpath -ldflags="-s -w" -o salamey .
+go build -trimpath -ldflags="-s -w" -o salamey-mcp ./mcp
 ```
 
-</details>
-
-<details>
-<summary><strong>Fedora/RHEL</strong></summary>
-
-```bash
-echo '[charm]
-name=Charm
-baseurl=https://repo.charm.sh/yum/
-enabled=1
-gpgcheck=1
-gpgkey=https://repo.charm.sh/yum/gpg.key' | sudo tee /etc/yum.repos.d/charm.repo
-sudo yum install crush
-```
-
-</details>
-
-Or, download it:
-
-- [Packages][releases] are available in Debian and RPM formats
-- [Binaries][releases] are available for Linux, macOS, Windows, FreeBSD, OpenBSD, and NetBSD
-
-[releases]: https://github.com/charmbracelet/crush/releases
-
-Or just install it with Go:
-
-```
-go install github.com/salamey/salamey@latest
-```
-
-> [!WARNING]
-> Productivity may increase when using SALAMEY and you may find yourself nerd
-> sniped when first using the application. If the symptoms persist, join the
-> [Discord][discord] and nerd snipe the rest of us.
-
-## Getting Started
-
-The quickest way to get started is to grab an API key for your preferred
-provider such as Anthropic, OpenAI, Groq, OpenRouter, or Vercel AI Gateway and
-launch the CLI with `salamey`. SALAMEY will prompt you to enter your API key.
-
-That said, you can also set environment variables for preferred providers.
-
-| Environment Variable        | Provider                                           |
-| --------------------------- | -------------------------------------------------- |
-| `ANTHROPIC_API_KEY`         | Anthropic                                          |
-| `OPENAI_API_KEY`            | OpenAI                                             |
-| `VERCEL_API_KEY`            | Vercel AI Gateway                                  |
-| `GEMINI_API_KEY`            | Google Gemini                                      |
-| `SYNTHETIC_API_KEY`         | Synthetic                                          |
-| `ZAI_API_KEY`               | Z.ai                                               |
-| `MINIMAX_API_KEY`           | MiniMax                                            |
-| `HF_TOKEN`                  | Hugging Face Inference                             |
-| `CEREBRAS_API_KEY`          | Cerebras                                           |
-| `OPENROUTER_API_KEY`        | OpenRouter                                         |
-| `IONET_API_KEY`             | io.net                                             |
-| `GROQ_API_KEY`              | Groq                                               |
-| `VERTEXAI_PROJECT`          | Google Cloud VertexAI (Gemini)                     |
-| `VERTEXAI_LOCATION`         | Google Cloud VertexAI (Gemini)                     |
-| `AWS_ACCESS_KEY_ID`         | Amazon Bedrock (Claude)                            |
-| `AWS_SECRET_ACCESS_KEY`     | Amazon Bedrock (Claude)                            |
-| `AWS_REGION`                | Amazon Bedrock (Claude)                            |
-| `AWS_PROFILE`               | Amazon Bedrock (Custom Profile)                    |
-| `AWS_BEARER_TOKEN_BEDROCK`  | Amazon Bedrock                                     |
-| `AZURE_OPENAI_API_ENDPOINT` | Azure OpenAI models                                |
-| `AZURE_OPENAI_API_KEY`      | Azure OpenAI models (optional when using Entra ID) |
-| `AZURE_OPENAI_API_VERSION`  | Azure OpenAI models                                |
-
-### Subscriptions
-
-If you prefer subscription-based usage, here are some plans that work well in
-SALAMEY:
-
-- [Synthetic](https://synthetic.new/pricing)
-- [GLM Coding Plan](https://z.ai/subscribe)
-- [Kimi Code](https://www.kimi.com/membership/pricing)
-- [MiniMax Coding Plan](https://platform.minimax.io/subscribe/coding-plan)
-
-### By the Way
-
-Is there a provider you’d like to see in SALAMEY? Is there an existing model that needs an update?
-
-SALAMEY’s default model listing is managed in [Catwalk](https://github.com/charmbracelet/catwalk), a community-supported, open source repository of SALAMEY-compatible models, and you’re welcome to contribute.
-
-<a href="https://github.com/charmbracelet/catwalk"><img width="174" height="174" alt="Catwalk Badge" src="https://github.com/user-attachments/assets/95b49515-fe82-4409-b10d-5beb0873787d" /></a>
-
-## Configuration
-
-SALAMEY runs great with no configuration. That said, if you do need or want to
-customize SALAMEY, configuration can be added either local to the project itself,
-or globally, with the following priority:
-
-1. `.salamey.json`
-2. `salamey.json`
-3. `$HOME/.config/salamey/salamey.json`
-4. `.crush.json`
-5. `crush.json`
-6. `$HOME/.config/crush/crush.json`
-
-SALAMEY uses the `salamey` paths by default. The `crush` filenames and legacy
-global location are still accepted as compatibility fallbacks.
-
-To import legacy `crush` config and project data into the SALAMEY paths, run
-`salamey migrate --dry-run` first and then `salamey migrate`.
-
-### Local GGUF and llama.cpp workflows
-
-SALAMEY can maintain a local GGUF registry and manage a compatible
-`llama-server` process:
-
-```bash
-salamey gguf scan ~/.local/share/models --recursive
-salamey gguf list
-salamey gguf compare model-id-a model-id-b
-salamey llama load model-id
-salamey llama status
-salamey llama switch model-id --role both
-salamey gguf benchmark
-```
-
-Use `salamey gguf download ORG/REPO/main/model.gguf` to download a model from
-Hugging Face. `salamey gguf benchmark` sends a deterministic non-streaming
-completion request to the configured local server and reports average duration
-and completion tokens per second.
-
-Configuration itself is stored as a JSON object:
-
-```json
-{
-  "this-setting": { "this": "that" },
-  "that-setting": ["ceci", "cela"]
-}
-```
-
-As an additional note, SALAMEY also stores ephemeral data, such as application
-state, in its default data location:
-
-```bash
-# Unix
-$HOME/.local/share/salamey/salamey.json
-
-# Windows
-%LOCALAPPDATA%\salamey\salamey.json
-```
-
-> [!TIP]
-> You can override the user and data config locations by setting:
-> * `SALAMEY_GLOBAL_CONFIG`
-> * `SALAMEY_GLOBAL_DATA`
-> * `CRUSH_GLOBAL_CONFIG`
-> * `CRUSH_GLOBAL_DATA`
-
-### LSPs
-
-SALAMEY can use LSPs for additional context to help inform its decisions, just
-like you would. LSPs can be added manually like so:
-
-```json
-{
-  "$schema": "https://charm.land/crush.json",
-  "lsp": {
-    "go": {
-      "command": "gopls",
-      "env": {
-        "GOTOOLCHAIN": "go1.24.5"
-      }
-    },
-    "typescript": {
-      "command": "typescript-language-server",
-      "args": ["--stdio"]
-    },
-    "nix": {
-      "command": "nil"
-    }
-  }
-}
-```
-
-### MCPs
-
-SALAMEY also supports Model Context Protocol (MCP) servers through three
-transport types: `stdio` for command-line servers, `http` for HTTP endpoints,
-and `sse` for Server-Sent Events. Environment variable expansion is supported
-using `$(echo $VAR)` syntax.
-
-```json
-{
-  "$schema": "https://charm.land/crush.json",
-  "mcp": {
-    "filesystem": {
-      "type": "stdio",
-      "command": "node",
-      "args": ["/path/to/mcp-server.js"],
-      "timeout": 120,
-      "disabled": false,
-      "disabled_tools": ["some-tool-name"],
-      "env": {
-        "NODE_ENV": "production"
-      }
-    },
-    "github": {
-      "type": "http",
-      "url": "https://api.githubcopilot.com/mcp/",
-      "timeout": 120,
-      "disabled": false,
-      "disabled_tools": ["create_issue", "create_pull_request"],
-      "headers": {
-        "Authorization": "Bearer $GH_PAT"
-      }
-    },
-    "streaming-service": {
-      "type": "sse",
-      "url": "https://example.com/mcp/sse",
-      "timeout": 120,
-      "disabled": false,
-      "headers": {
-        "API-Key": "$(echo $API_KEY)"
-      }
-    }
-  }
-}
-```
-
-### Ignoring Files
-
-SALAMEY respects `.gitignore` files by default, but you can also create a
-`.crushignore` file to specify additional files and directories that SALAMEY
-should ignore. This is useful for excluding files that you want in version
-control but don't want SALAMEY to consider when providing context.
-
-The `.crushignore` file uses the same syntax as `.gitignore` and can be placed
-in the root of your project or in subdirectories.
-
-SALAMEY also accepts `.salameyignore` as a compatibility alias with the same
-behavior.
-
-### Allowing Tools
-
-By default, SALAMEY will ask you for permission before running tool calls. If
-you'd like, you can allow tools to be executed without prompting you for
-permissions. Use this with care.
-
-```json
-{
-  "$schema": "https://charm.land/crush.json",
-  "permissions": {
-    "allowed_tools": [
-      "view",
-      "ls",
-      "grep",
-      "edit",
-      "mcp_context7_get-library-doc"
-    ]
-  }
-}
-```
-
-You can also skip all permission prompts entirely by running `salamey --yolo`.
-Be very, very careful with this feature.
-
-### Disabling Built-In Tools
-
-If you'd like to prevent SALAMEY from using certain built-in tools entirely, you
-can disable them via the `options.disabled_tools` list. Disabled tools are
-completely hidden from the agent.
-
-```json
-{
-  "$schema": "https://charm.land/crush.json",
-  "options": {
-    "disabled_tools": [
-      "bash",
-      "sourcegraph"
-    ]
-  }
-}
-```
-
-To disable tools from MCP servers, see the [MCP config section](#mcps).
-
-### Agent Skills
-
-SALAMEY supports the [Agent Skills](https://agentskills.io) open standard for
-extending agent capabilities with reusable skill packages. Skills are folders
-containing a `SKILL.md` file with instructions that SALAMEY can discover and
-activate on demand.
-
-Skills are discovered from:
-
-- `~/.config/salamey/skills/` on Unix (default, can be overridden with `SALAMEY_SKILLS_DIR`)
-- `%LOCALAPPDATA%\salamey\skills\` on Windows (default, can be overridden with `SALAMEY_SKILLS_DIR`)
-- Additional paths configured via `options.skills_paths`
-
-Legacy `crush` skills directories and `CRUSH_SKILLS_DIR` remain accepted for
-compatibility.
+Register in OpenCode (`~/.config/opencode/opencode.jsonc`):
 
 ```jsonc
 {
-  "$schema": "https://charm.land/crush.json",
-  "options": {
-    "skills_paths": [
-      "~/.config/crush/skills", // Windows: "%LOCALAPPDATA%\\crush\\skills",
-      "./project-skills"
-    ]
-  }
-}
-```
-
-You can get started with example skills from [anthropics/skills](https://github.com/anthropics/skills):
-
-```bash
-# Unix
-mkdir -p ~/.config/crush/skills
-cd ~/.config/crush/skills
-git clone https://github.com/anthropics/skills.git _temp
-mv _temp/skills/* . && rm -rf _temp
-```
-
-```powershell
-# Windows (PowerShell)
-mkdir -Force "$env:LOCALAPPDATA\crush\skills"
-cd "$env:LOCALAPPDATA\crush\skills"
-git clone https://github.com/anthropics/skills.git _temp
-mv _temp/skills/* . ; rm -r -force _temp
-```
-
-### Initialization
-
-When you initialize a project, SALAMEY analyzes your codebase and creates
-a context file that helps it work more effectively in future sessions.
-By default, this file is named `AGENTS.md`, but you can customize the
-name and location with the `initialize_as` option:
-
-```json
-{
-  "$schema": "https://charm.land/crush.json",
-  "options": {
-    "initialize_as": "AGENTS.md"
-  }
-}
-```
-
-This is useful if you prefer a different naming convention or want to place the
-file in a specific directory (e.g., `SALAMEY.md` or `docs/LLMs.md`). SALAMEY
-will fill the file with project-specific context like build commands, code
-patterns, and conventions it discovered during initialization.
-
-### Attribution Settings
-
-By default, SALAMEY adds attribution information to Git commits and pull requests
-it creates. You can customize this behavior with the `attribution` option:
-
-```json
-{
-  "$schema": "https://charm.land/crush.json",
-  "options": {
-    "attribution": {
-      "trailer_style": "co-authored-by",
-      "generated_with": true
+  "mcp": {
+    "servers": {
+      "salamey-omni": {
+        "type": "local",
+        "command": ["/absolute/path/to/salamey-mcp"]
+      }
     }
   }
 }
 ```
 
-Compatibility note: existing content may retain legacy attribution wording, but
-new SALAMEY-generated content uses the SALAMEY product name.
+Tools: `salamey_scan`, `salamey_health_report`, `salamey_list_dir`, `salamey_read_file`, `salamey_grep`, `salamey_write_file`, `salamey_run_shell`, `salamey_run_tests`, `salamey_git_status`, `salamey_diagnostics`, `salamey_vm_run`, `salamey_plan`, `salamey_remember`, `salamey_recall`. All file tools are sandboxed to the given `root`.
 
-- `trailer_style`: Controls the attribution trailer added to commit messages
-  (default: `assisted-by`)
-	- `assisted-by`: Adds `Assisted-by: [Model Name] via SALAMEY <crush@charm.land>`
-	  (includes the model name)
-	- `co-authored-by`: Adds `Co-Authored-By: SALAMEY <crush@charm.land>`
-	- `none`: No attribution trailer
-- `generated_with`: When true (default), adds `💘 Generated with SALAMEY` line to
-  commit messages and PR descriptions
+## Architecture
 
-### Custom Providers
-
-SALAMEY supports custom provider configurations for both OpenAI-compatible and
-Anthropic-compatible APIs.
-
-> [!NOTE]
-> Note that we support two "types" for OpenAI. Make sure to choose the right one
-> to ensure the best experience!
-> * `openai` should be used when proxying or routing requests through OpenAI.
-> * `openai-compat` should be used when using non-OpenAI providers that have OpenAI-compatible APIs.
-
-#### OpenAI-Compatible APIs
-
-Here’s an example configuration for Deepseek, which uses an OpenAI-compatible
-API. Don't forget to set `DEEPSEEK_API_KEY` in your environment.
-
-```json
-{
-  "$schema": "https://charm.land/crush.json",
-  "providers": {
-    "deepseek": {
-      "type": "openai-compat",
-      "base_url": "https://api.deepseek.com/v1",
-      "api_key": "$DEEPSEEK_API_KEY",
-      "models": [
-        {
-          "id": "deepseek-chat",
-          "name": "Deepseek V3",
-          "cost_per_1m_in": 0.27,
-          "cost_per_1m_out": 1.1,
-          "cost_per_1m_in_cached": 0.07,
-          "cost_per_1m_out_cached": 1.1,
-          "context_window": 64000,
-          "default_max_tokens": 5000
-        }
-      ]
-    }
-  }
-}
+```text
+main.go        CLI entry, ask, memory, reports
+tui.go         BubbleTea/Lipgloss cockpit
+views.go       plan / VM / memory views
+brand.go       identity, slogans, about
+scanner.go     deterministic repo audit
+planner.go     beam search over fix actions
+planner_mc.go  Monte-Carlo rollout verification
+memory.go      persistent 64-dim hashed-embedding memory
+vm.go          stack VM + assembler
+vm_bc.go       bytecode serializer + disassembler
+vm_cli.go      vm subcommands
+ai.go          provider presets, streaming SSE client
+tools.go       agent tools with sandbox + approval policy
+mcp/main.go    MCP stdio server (JSON-RPC)
+mcp/memory.go  MCP memory store
+examples/      .svm demo programs
+assets/        brand artwork
 ```
 
-#### Anthropic-Compatible APIs
-
-Custom Anthropic-compatible providers follow this format:
-
-```json
-{
-  "$schema": "https://charm.land/crush.json",
-  "providers": {
-    "custom-anthropic": {
-      "type": "anthropic",
-      "base_url": "https://api.anthropic.com/v1",
-      "api_key": "$ANTHROPIC_API_KEY",
-      "extra_headers": {
-        "anthropic-version": "2023-06-01"
-      },
-      "models": [
-        {
-          "id": "claude-sonnet-4-20250514",
-          "name": "Claude Sonnet 4",
-          "cost_per_1m_in": 3,
-          "cost_per_1m_out": 15,
-          "cost_per_1m_in_cached": 3.75,
-          "cost_per_1m_out_cached": 0.3,
-          "context_window": 200000,
-          "default_max_tokens": 50000,
-          "can_reason": true,
-          "supports_attachments": true
-        }
-      ]
-    }
-  }
-}
-```
-
-### Amazon Bedrock
-
-SALAMEY currently supports running Anthropic models through Bedrock, with caching disabled.
-
-- A Bedrock provider will appear once you have AWS configured, i.e. `aws configure`
-- SALAMEY also expects the `AWS_REGION` or `AWS_DEFAULT_REGION` to be set
-- To use a specific AWS profile set `AWS_PROFILE` in your environment, i.e. `AWS_PROFILE=myprofile salamey`
-- Alternatively to `aws configure`, you can also just set `AWS_BEARER_TOKEN_BEDROCK`
-
-### Vertex AI Platform
-
-Vertex AI will appear in the list of available providers when `VERTEXAI_PROJECT` and `VERTEXAI_LOCATION` are set. You will also need to be authenticated:
+## Tests
 
 ```bash
-gcloud auth application-default login
+go vet ./... && go test ./... && go build -o salamey .
 ```
-
-To add specific models to the configuration, configure as such:
-
-```json
-{
-  "$schema": "https://charm.land/crush.json",
-  "providers": {
-    "vertexai": {
-      "models": [
-        {
-          "id": "claude-sonnet-4@20250514",
-          "name": "VertexAI Sonnet 4",
-          "cost_per_1m_in": 3,
-          "cost_per_1m_out": 15,
-          "cost_per_1m_in_cached": 3.75,
-          "cost_per_1m_out_cached": 0.3,
-          "context_window": 200000,
-          "default_max_tokens": 50000,
-          "can_reason": true,
-          "supports_attachments": true
-        }
-      ]
-    }
-  }
-}
-```
-
-### Local Models
-
-Local models can also be configured via OpenAI-compatible API. Here are two common examples:
-
-#### Ollama
-
-```json
-{
-  "providers": {
-    "ollama": {
-      "name": "Ollama",
-      "base_url": "http://localhost:11434/v1/",
-      "type": "openai-compat",
-      "models": [
-        {
-          "name": "Qwen 3 30B",
-          "id": "qwen3:30b",
-          "context_window": 256000,
-          "default_max_tokens": 20000
-        }
-      ]
-    }
-  }
-}
-```
-
-#### LM Studio
-
-```json
-{
-  "providers": {
-    "lmstudio": {
-      "name": "LM Studio",
-      "base_url": "http://localhost:1234/v1/",
-      "type": "openai-compat",
-      "models": [
-        {
-          "name": "Qwen 3 30B",
-          "id": "qwen/qwen3-30b-a3b-2507",
-          "context_window": 256000,
-          "default_max_tokens": 20000
-        }
-      ]
-    }
-  }
-}
-```
-
-## Logging
-
-Sometimes you need to look at logs. Luckily, SALAMEY logs all sorts of
-stuff. By default logs are stored in `./.salamey/logs/salamey.log` relative to
-the project. Existing `./.crush/logs/crush.log` locations are still read as
-compatibility fallbacks.
-
-The CLI also contains some helper commands to make perusing recent logs easier:
-
-```bash
-# Print the last 1000 lines
-salamey logs
-
-# Print the last 500 lines
-salamey logs --tail 500
-
-# Follow logs in real time
-salamey logs --follow
-```
-
-Want more logging? Run `salamey` with the `--debug` flag, or enable it in the
-config:
-
-```json
-{
-  "$schema": "https://charm.land/crush.json",
-  "options": {
-    "debug": true,
-    "debug_lsp": true
-  }
-}
-```
-
-## Provider Auto-Updates
-
-By default, SALAMEY automatically checks for the latest and greatest list of
-providers and models from [Catwalk](https://github.com/charmbracelet/catwalk),
-the open source provider database used by SALAMEY. This means that when new providers and
-models are available, or when model metadata changes, SALAMEY automatically
-updates your local configuration.
-
-### Disabling automatic provider updates
-
-For those with restricted internet access, or those who prefer to work in
-air-gapped environments, this might not be want you want, and this feature can
-be disabled.
-
-To disable automatic provider updates, set `disable_provider_auto_update` into
-your `salamey.json` config:
-
-```json
-{
-  "$schema": "https://charm.land/crush.json",
-  "options": {
-    "disable_provider_auto_update": true
-  }
-}
-```
-
-Or set the `SALAMEY_DISABLE_PROVIDER_AUTO_UPDATE` environment variable
-(the legacy `CRUSH_DISABLE_PROVIDER_AUTO_UPDATE` name also works):
-
-```bash
-export SALAMEY_DISABLE_PROVIDER_AUTO_UPDATE=1
-```
-
-### Manually updating providers
-
-Manually updating providers is possible with the `salamey update-providers`
-command:
-
-```bash
-# Update providers remotely from Catwalk.
-salamey update-providers
-
-# Update providers from a custom Catwalk base URL.
-salamey update-providers https://example.com/
-
-# Update providers from a local file.
-salamey update-providers /path/to/local-providers.json
-
-# Reset providers to the embedded version, embedded at SALAMEY build time.
-salamey update-providers embedded
-
-# For more info:
-salamey update-providers --help
-```
-
-## Metrics
-
-SALAMEY records pseudonymous usage metrics (tied to a device-specific hash),
-which maintainers rely on to inform development and support priorities. The
-metrics include solely usage metadata; prompts and responses are NEVER
-collected.
-
-Details on exactly what’s collected are in the source code ([here](https://github.com/charmbracelet/crush/tree/main/internal/event)
-and [here](https://github.com/charmbracelet/crush/blob/main/internal/llm/agent/event.go)).
-
-You can opt out of metrics collection at any time by setting the environment
-variable by setting the following in your environment:
-
-```bash
-export SALAMEY_DISABLE_METRICS=1
-```
-
-Or by setting the following in your config:
-
-```json
-{
-  "options": {
-    "disable_metrics": true
-  }
-}
-```
-
-SALAMEY also respects the `DO_NOT_TRACK` convention which can be enabled via
-`export DO_NOT_TRACK=1`.
-
-## Contributing
-
-See the [contributing guide](https://github.com/charmbracelet/crush?tab=contributing-ov-file#contributing).
-
-## Whatcha think?
-
-We’d love to hear your thoughts on this project. Need help? We gotchu. You can find us on:
-
-- [Twitter](https://twitter.com/charmcli)
-- [Slack](https://charm.land/slack)
-- [Discord][discord]
-- [The Fediverse](https://mastodon.social/@charmcli)
-- [Bluesky](https://bsky.app/profile/charm.land)
-
-[discord]: https://charm.land/discord
 
 ## License
 
-[FSL-1.1-MIT](https://github.com/charmbracelet/crush/raw/main/LICENSE.md)
-
----
-
-Part of [Charm](https://charm.land).
-
-<a href="https://charm.land/"><img alt="The Charm logo" width="400" src="https://stuff.charm.sh/charm-banner-next.jpg" /></a>
-
-<!--prettier-ignore-->
-Charm热爱开源 • Charm loves open source
+MIT — see `LICENSE`.
